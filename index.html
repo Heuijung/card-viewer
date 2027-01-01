@@ -1,0 +1,1873 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta name="robots" content="noindex,nofollow">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fffdf8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="카드">
+<title>카드 뷰어</title>
+<script>
+  // 첫 화면이 번쩍이지 않게 테마를 그리기 전에 정해 둔다 (자세한 처리는 아래 applyTheme)
+  (function () {
+    var t; try { t = JSON.parse(localStorage.getItem("cardviewer.ui") || "{}").theme; } catch (e) {}
+    var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  })();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f4ee;
+    --paper: #fffdf8;
+    --line: #e4e0d4;
+    --ink: #22211d;
+    --muted: #8a867a;
+    --faint: #b9b5a8;
+    --accent: #b8562e;
+    --accent-soft: #f6e6dc;
+    --neg: #b3413b;
+    --sel: #efe7d6;
+    --SOURCE: #4f74a8;
+    --THO: #c26a35;
+    --CIT: #5f8a4a;
+    --SUM: #8a63ad;
+    --EXP: #a8922c;
+    --field: #fff;          /* 입력칸·포커스 배경 */
+    --ink2: #5c5a52;        /* 태그·묶음 제목 */
+    --quote: #55534b;       /* 인용·각주 */
+    --hover: #efece3;
+    --hover2: #ece8dd;
+    --on-color: #fff;       /* 색 배경 위 글자 (배지 등) */
+    --dhead: #fbf9f3;
+    --ddot: #d9d4c6;
+    --dline: #c9a48f;
+    --note-bg: #fff8d9; --note-line: #ecdca0; --note-head: #fbefbf; --note-dash: #e2cf86; --note-acc: #b08a12;
+    --exc-bg: #f8e3e1;
+    --callout: #faf3ea;
+    --mark: #f7e4a6;
+    --wl-line: #e7c2ae; --wl-hover: #f8ebe2;
+    --link2: #4f74a8; --link2-line: #c6d3e6;
+    --gtext: #4b4942; --ghop: #d6d2c6;
+    --scrim: rgba(34,33,29,.28);
+    --sans: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    color-scheme: light;
+  }
+  /* 다크 모드: <html data-theme="dark"> (시스템 설정을 따르거나 직접 고름) */
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #1b1a17;
+    --paper: #23221f;
+    --line: #3a3833;
+    --ink: #e6e1d6;
+    --muted: #9a958a;
+    --faint: #6e6a61;
+    --accent: #e3804f;
+    --accent-soft: #3c2a20;
+    --neg: #e2706a;
+    --sel: #35312a;
+    --SOURCE: #7d9fd3;
+    --THO: #e08a55;
+    --CIT: #86b06d;
+    --SUM: #b08cd3;
+    --EXP: #cbb24e;
+    --field: #1a1916;
+    --ink2: #c3beb2;
+    --quote: #b4afa3;
+    --hover: #2c2a26;
+    --hover2: #2f2d29;
+    --on-color: #1b1a17;
+    --dhead: #2a2925;
+    --ddot: #383631;
+    --dline: #7d5c49;
+    --note-bg: #353020; --note-line: #574d2b; --note-head: #403920; --note-dash: #66592d; --note-acc: #dcbd55;
+    --exc-bg: #3d2321;
+    --callout: #2d251e;
+    --mark: #5e4f1c;
+    --wl-line: #74483a; --wl-hover: #35271f;
+    --link2: #8fb0e0; --link2-line: #3c4d68;
+    --gtext: #c3beb2; --ghop: #45423c;
+    --scrim: rgba(0,0,0,.5);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--ink); font-size: 14px; }
+  button, input, select { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+
+  .app { display: grid; grid-template-columns: 330px minmax(0, 1fr) 360px; grid-template-rows: 48px minmax(0, 1fr); height: 100vh; }
+  .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--paper); }
+  .brand { font-weight: 650; letter-spacing: -0.01em; margin-right: 8px; }
+  .brand small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .top input { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 6px 10px; outline: none; }
+  .top input:focus { border-color: var(--accent); background: var(--field); }
+  #search { width: 280px; }
+  #jump { width: 170px; font-family: var(--mono); font-size: 13px; }
+  .spacer { flex: 1; }
+  .btn { border: 1px solid var(--line); background: var(--paper); border-radius: 6px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--faint); background: var(--field); }
+  #drawpop { position: fixed; z-index: 50; width: 268px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.12); padding: 14px; display: flex; flex-direction: column; gap: 11px; font-size: 13px; }
+  #drawpop[hidden] { display: none; }
+  #drawpop .lbl { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-bottom: 5px; }
+  #drawpop .nrow { display: flex; gap: 4px; align-items: center; }
+  #drawpop input[type=number] { width: 58px; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--field); }
+  #drawpop .go { font: inherit; padding: 8px; border: 0; border-radius: 6px; background: var(--accent); color: var(--on-color); cursor: pointer; font-weight: 600; }
+  #drawbar { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; padding: 7px 10px; background: var(--accent-soft); border-radius: 7px; font-size: 12.5px; }
+  #drawbar b { color: var(--accent); }
+  #drawbar .sp { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #drawbar button { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; padding: 0 2px; }
+  #drawbar[hidden] { display: none; }
+
+  /* ---------- 책상 ---------- */
+  #desk { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
+  #desk[hidden] { display: none; }
+  .dbar { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--paper); flex-wrap: wrap; font-size: 13px; }
+  .dbar .ttl { font-weight: 650; margin-right: 6px; }
+  .dbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+  .dbar .btn { padding: 4px 9px; font-size: 12.5px; }
+  .dbar .btn:disabled { opacity: .4; cursor: default; }
+  .dbar .btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .dbar .hint { color: var(--faint); font-size: 12px; margin-left: auto; }
+  #dwrap { flex: 1; overflow: auto; position: relative; }
+  #dsizer { position: relative; }
+  #dcanvas { position: absolute; left: 0; top: 0; width: 5000px; height: 4000px; transform-origin: 0 0;
+    background-image: radial-gradient(circle, var(--ddot) 1px, transparent 1.2px); background-size: 20px 20px; }
+  #dlines { position: absolute; left: 0; top: 0; width: 5000px; height: 4000px; pointer-events: none; overflow: visible; }
+  #dlines line { stroke: var(--dline); stroke-width: 1.5; }
+  #dlines line.hl { stroke: var(--accent); stroke-width: 2.5; }
+  .dcard { position: absolute; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.07);
+    display: flex; flex-direction: column; overflow: hidden; resize: both; min-width: 200px; min-height: 44px; }
+  .dcard.drag { box-shadow: 0 10px 30px rgba(0,0,0,.16); opacity: .96; }
+  .dcard.flash { animation: dflash 1.2s; }
+  @keyframes dflash { 0%,40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 2px 10px rgba(0,0,0,.07); } }
+  .dcard .dh { display: flex; align-items: center; gap: 7px; padding: 7px 8px 7px 10px; border-bottom: 1px solid var(--line); cursor: grab; user-select: none; background: var(--dhead); flex: none; }
+  .dcard .dh .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .dcard .dh .tt { flex: 1; min-width: 0; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dcard .dh button { border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 12px; padding: 1px 4px; border-radius: 3px; flex: none; }
+  .dcard .dh button:hover { background: var(--sel); color: var(--ink); }
+  .dcard .db { overflow: auto; padding: 10px 14px 14px; flex: 1; }
+  .dcard .db .body { margin-top: 0; font-size: 13.5px; line-height: 1.7; }
+  .dcard .db .dmeta { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-bottom: 6px; }
+  .dcard .db .tags { margin: 0 0 8px; }
+  .dcard .db .tag { font-size: 11px; cursor: default; }
+  .dcard.min { height: auto !important; resize: horizontal; }
+  .dcard.min .db { display: none; }
+  .dcard.min .dh { border-bottom: 0; }
+  .dcard.note { background: var(--note-bg); border-color: var(--note-line); }
+  .dcard.note .dh { background: var(--note-head); }
+  .dcard.note textarea { flex: 1; border: 0; background: transparent; resize: none; font: 14px/1.7 var(--sans); padding: 10px 14px; outline: none; color: var(--ink); }
+  .dcard .dmemo { flex: none; height: 84px; border: 0; border-top: 1px dashed var(--note-dash); background: var(--note-bg); resize: none; font: 13px/1.6 var(--sans); padding: 7px 12px; outline: none; color: var(--ink); }
+  .dcard.min .dmemo { display: none; }
+  .dcard .dh button.has { color: var(--note-acc); }
+  .dnum { position: absolute; top: -11px; left: -11px; z-index: 5; min-width: 24px; height: 24px; border-radius: 12px; background: var(--accent); color: var(--on-color); font: 600 12px/24px var(--mono); text-align: center; padding: 0 6px; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .dcard { overflow: visible; }
+  .dcard > .db, .dcard > textarea { overflow: auto; }
+  .dcard .dh { border-radius: 8px 8px 0 0; }
+  #dexport { position: fixed; right: 18px; top: 60px; bottom: 18px; width: 440px; z-index: 60; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.18); display: flex; flex-direction: column; padding: 14px; gap: 10px; font-size: 13px; }
+  #dexport[hidden] { display: none; }
+  #dexport .r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #dexport input[type=text] { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--field); }
+  #dexport textarea { flex: 1; font: 12.5px/1.6 var(--mono); border: 1px solid var(--line); border-radius: 6px; padding: 10px; resize: none; background: var(--field); }
+  #dexport .go { font: inherit; padding: 7px 12px; border: 0; border-radius: 6px; background: var(--accent); color: var(--on-color); cursor: pointer; font-weight: 600; }
+  .row .pin { border: 0; background: none; cursor: pointer; font-size: 12px; padding: 0 2px; opacity: 0; color: var(--muted); }
+  .row:hover .pin { opacity: .55; }
+  .row .pin.on { opacity: 1; color: var(--accent); }
+  .row { grid-template-columns: 8px 1fr auto !important; }
+  .kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; margin-left: 4px; }
+
+  /* ---------- 왼쪽 패널 ---------- */
+  .rail { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+  .controls { padding: 10px 12px 8px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+  .ctlrow { display: flex; gap: 6px; align-items: center; }
+  .ctlrow label.lbl { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  #sort, #group { flex: 1; min-width: 0; }
+  #dir { flex: none; padding: 3px 6px; }
+  select.sel { border: 1px solid var(--line); background: var(--paper); border-radius: 5px; padding: 3px 4px; font-size: 12.5px; cursor: pointer; }
+  .mini { border: 1px solid var(--line); background: var(--paper); border-radius: 5px; padding: 3px 7px; font-size: 12.5px; cursor: pointer; line-height: 1.3; }
+  .mini:hover { border-color: var(--faint); }
+  .mini.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; background: var(--paper); }
+  .seg button { border: 0; background: none; padding: 3px 8px; font-size: 12px; cursor: pointer; color: var(--muted); border-right: 1px solid var(--line); }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: var(--sel); color: var(--ink); font-weight: 600; }
+  .types { display: flex; flex-wrap: wrap; gap: 4px; }
+  .tchip { border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 2px 9px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; user-select: none; }
+  .tchip .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .tchip.off { opacity: .4; }
+  .tchip small { color: var(--muted); }
+  #ftoggle b { display: inline-block; min-width: 16px; padding: 0 4px; margin-left: 3px; border-radius: 8px; background: var(--accent); color: var(--on-color); font-size: 11px; font-weight: 600; }
+  #ftoggle b:empty { display: none; }
+  #dupwarn a { color: var(--neg); text-decoration: none; }
+  #dupwarn:empty { display: none; }
+
+  .fpanel { border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 4px 10px 10px; max-height: 42vh; overflow-y: auto; }
+  .fsec { padding-top: 8px; }
+  .fsec + .fsec { border-top: 1px dashed var(--line); margin-top: 8px; }
+  .fsec h4 { margin: 0 0 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+  .fsec h4 small { font-weight: 400; }
+  .fsec .ctlrow { flex-wrap: wrap; }
+  .fin { border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 3px 7px; font-size: 12.5px; outline: none; min-width: 0; }
+  .fin:focus { border-color: var(--accent); background: var(--field); }
+  .fin.w100 { width: 100%; }
+  .fin.year { width: 64px; font-family: var(--mono); }
+  input[type=month].fin { width: 120px; font-family: var(--mono); font-size: 12px; }
+  .cloud { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .tg { font-size: 11.5px; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; cursor: pointer; background: var(--bg); color: var(--ink2); user-select: none; }
+  .tg:hover { border-color: var(--accent); color: var(--accent); }
+  .tg small { color: var(--faint); margin-left: 2px; }
+  .tg.inc { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .tg.exc { background: var(--exc-bg); border-color: var(--neg); color: var(--neg); text-decoration: line-through; }
+  .hint { font-size: 11px; color: var(--faint); margin-top: 4px; }
+  .around { font-size: 12px; color: var(--muted); margin-top: 5px; }
+  .around b { color: var(--ink); font-weight: 500; }
+
+  .active { display: flex; flex-wrap: wrap; gap: 4px; }
+  .achip { font-size: 11.5px; background: var(--sel); border-radius: 4px; padding: 1px 4px 1px 7px; display: inline-flex; align-items: center; gap: 3px; max-width: 100%; }
+  .achip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .achip button { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0 2px; font-size: 12px; }
+  .achip button:hover { color: var(--neg); }
+  .clearall { font-size: 11.5px; border: 0; background: none; color: var(--accent); cursor: pointer; padding: 1px 4px; }
+  .count { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+
+  #list { overflow-y: auto; flex: 1; padding: 2px 0 24px; }
+  .ghead { font-size: 11.5px; color: var(--muted); padding: 12px 14px 3px; display: flex; justify-content: space-between; gap: 8px; position: sticky; top: 0; background: var(--bg); z-index: 1; }
+  .ghead .gl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+  .ghead.txt .gl { font-family: var(--sans); font-weight: 600; color: var(--ink2); }
+  .ghead a { cursor: pointer; }
+  .ghead a:hover { color: var(--accent); }
+  .ghead small { color: var(--faint); flex: none; }
+  .row { display: grid; grid-template-columns: 8px 1fr; gap: 9px; padding: 6px 12px 6px 14px; cursor: pointer; border-left: 3px solid transparent; }
+  .row:hover { background: var(--hover); }
+  .row.cur { background: var(--sel); border-left-color: var(--accent); }
+  .row .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; }
+  .row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.45; }
+  .row .m { font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+  .row .m .metric { color: var(--accent); }
+  .row .s { font-size: 12px; color: var(--muted); line-height: 1.45; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .row.sub { padding-left: 26px; }
+  .dense .row { padding-top: 3px; padding-bottom: 3px; }
+  .dense .row .dot { margin-top: 6px; }
+
+  /* ---------- 가운데 카드 ---------- */
+  .main { overflow-y: auto; min-height: 0; background: var(--paper); }
+  .sheet { max-width: 760px; margin: 0 auto; padding: 36px 48px 40px; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); }
+  .badge { color: var(--on-color); font-weight: 600; font-size: 11px; letter-spacing: .04em; padding: 2px 7px; border-radius: 4px; }
+  .mono { font-family: var(--mono); }
+  .sheet h1 { font-size: 27px; line-height: 1.35; letter-spacing: -0.02em; margin: 12px 0 8px; font-weight: 680; }
+  .biblio { color: var(--muted); font-size: 13.5px; margin-bottom: 6px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+  .tag { font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 7px; cursor: pointer; color: var(--ink2); }
+  .tag:hover { border-color: var(--accent); color: var(--accent); }
+  .tag.inc { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .thread { margin-top: 14px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+  .body { margin-top: 26px; font-size: 16px; line-height: 1.85; word-break: keep-all; overflow-wrap: anywhere; }
+  .body h1, .body h2, .body h3 { line-height: 1.4; letter-spacing: -0.01em; margin: 1.6em 0 .5em; }
+  .body h1 { font-size: 21px; } .body h2 { font-size: 19px; } .body h3 { font-size: 17px; }
+  .body p { margin: 0 0 1em; }
+  .body blockquote { margin: 1em 0; padding: 4px 16px; border-left: 3px solid var(--line); color: var(--quote); }
+  .body blockquote.callout { border-left-color: var(--accent); background: var(--callout); border-radius: 0 6px 6px 0; padding: 8px 16px; }
+  .body code { font-family: var(--mono); font-size: .88em; background: var(--bg); padding: 1px 4px; border-radius: 3px; }
+  .body pre { background: var(--bg); padding: 12px 14px; border-radius: 6px; overflow-x: auto; }
+  .body pre code { background: none; padding: 0; }
+  .body table { border-collapse: collapse; font-size: 14px; margin: 1em 0; }
+  .body th, .body td { border: 1px solid var(--line); padding: 5px 9px; vertical-align: top; }
+  .body img { max-width: 100%; border-radius: 4px; }
+  .body mark { background: var(--mark); color: inherit; padding: 0 2px; }
+  .body hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
+  a.wl { text-decoration: none; border-bottom: 1px solid; cursor: pointer; }
+  a.wl.card { color: var(--accent); border-bottom-color: var(--wl-line); }
+  a.wl.card:hover { background: var(--wl-hover); }
+  a.wl.note { color: var(--link2); border-bottom-color: var(--link2-line); }
+  a.wl.missing { color: var(--faint); border-bottom: 1px dashed var(--line); cursor: default; }
+  .embed { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin: .6em 0; font-size: 14px; background: var(--bg); }
+  .embed .lbl { font-size: 11.5px; color: var(--muted); }
+  .fns { margin-top: 2em; padding-top: 1em; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--quote); }
+  .fns ol { padding-left: 1.4em; margin: 0; }
+  .empty { color: var(--faint); font-style: italic; }
+  .pager { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; margin-top: 44px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .pager .p { cursor: pointer; padding: 8px 10px; border-radius: 6px; min-width: 0; }
+  .pager .p:hover { background: var(--bg); }
+  .pager .p .l { font-size: 11.5px; color: var(--muted); }
+  .pager .p .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pager .next { text-align: right; }
+  .pager .pos { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: center; }
+
+  /* ---------- 오른쪽 네트워크 ---------- */
+  .side { border-left: 1px solid var(--line); overflow-y: auto; min-height: 0; padding: 14px 16px 30px; background: var(--bg); }
+  .side h3 { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .03em; margin: 18px 0 6px; display: flex; justify-content: space-between; }
+  .side h3:first-child { margin-top: 0; }
+  .toggles { display: flex; gap: 12px; font-size: 12.5px; margin-bottom: 8px; }
+  .toggles label { display: flex; gap: 5px; align-items: center; cursor: pointer; }
+  #graph { width: 100%; height: 330px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; display: block; }
+  #graph text { font-family: var(--sans); font-size: 10.5px; fill: var(--gtext); pointer-events: none; }
+  #graph .node { cursor: pointer; }
+  #graph .node:hover circle { stroke: var(--ink); stroke-width: 2; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .legend i { display: inline-block; width: 14px; height: 0; border-top: 2px solid; }
+  .nlist { list-style: none; margin: 0; padding: 0; }
+  .nlist li { display: grid; grid-template-columns: 8px 1fr; gap: 8px; padding: 5px 6px; border-radius: 5px; cursor: pointer; }
+  .nlist li:hover { background: var(--hover2); }
+  .nlist .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; }
+  .nlist .t { line-height: 1.4; }
+  .nlist .why { font-size: 11.5px; color: var(--muted); }
+  .help { font-size: 11.5px; color: var(--muted); line-height: 1.9; margin-top: 22px; }
+  #tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--paper); font-size: 12px; padding: 4px 8px; border-radius: 4px; max-width: 280px; display: none; z-index: 10; }
+
+  /* ---------- 아이패드·아이폰 ----------
+     1400px 이하: 양옆 패널을 조금 좁힘
+     1179px 이하(아이패드 가로 일부·세로): 네트워크 패널이 오른쪽 서랍으로
+     899px 이하(아이패드 세로·아이폰): 목록도 왼쪽 서랍으로, 아래에 탭 막대
+     639px 이하(아이폰 세로): 위 막대를 아이콘만, 본문 여백 줄임 */
+  html { -webkit-text-size-adjust: 100%; }
+  body { overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+  .app { grid-template-rows: calc(48px + env(safe-area-inset-top)) minmax(0, 1fr); }
+  @supports (height: 100dvh) { .app { height: 100dvh; } }
+  .top { padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }
+  .top .btn .ic { display: none; }
+  .seg button, .mini, .btn { white-space: nowrap; }
+  .controls .ctlrow { flex-wrap: wrap; }
+  #netbtn, #mbar, .railhead, .xbtn, .dgrip { display: none; }
+  #scrim { position: fixed; inset: 0; z-index: 29; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .railhead { align-items: center; gap: 8px; padding: 10px 12px 0; font-size: 15px; }
+  .side h3 .xbtn { font-size: 13px; font-weight: 400; color: var(--ink); letter-spacing: 0; padding: 4px 10px; }
+  #mbar { grid-column: 1 / -1; border-top: 1px solid var(--line); background: var(--paper); justify-content: space-around;
+    padding: 3px max(8px, env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+  #mbar button { flex: 1; max-width: 130px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 4px 0 3px;
+    font: 20px/1.15 var(--sans); color: var(--ink); border-radius: 8px; cursor: pointer; }
+  #mbar button small { font-size: 10.5px; color: var(--muted); }
+  #mbar button b { color: var(--accent); font-weight: 600; }
+  #mbar button:disabled { opacity: .3; }
+  #mbar button:active { background: var(--sel); }
+  .sheet.swl { animation: swl .22s ease-out; }
+  .sheet.swr { animation: swr .22s ease-out; }
+  @keyframes swl { from { transform: translateX(28px); opacity: .3; } }
+  @keyframes swr { from { transform: translateX(-28px); opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .sheet.swl, .sheet.swr { animation: none; } }
+  .dgrip { position: absolute; right: -8px; bottom: -8px; width: 30px; height: 30px; touch-action: none; cursor: nwse-resize; z-index: 4; }
+  .dgrip::after { content: ""; position: absolute; right: 11px; bottom: 11px; width: 9px; height: 9px; border-right: 2px solid var(--faint); border-bottom: 2px solid var(--faint); border-radius: 0 0 3px 0; }
+
+  @media (max-width: 1400px) {
+    .app { grid-template-columns: 290px minmax(0, 1fr) 320px; }
+  }
+  @media (max-width: 1179px) {
+    .app { grid-template-columns: 290px minmax(0, 1fr); }
+    .side { position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 92vw); z-index: 30; border-left: 0;
+      box-shadow: -8px 0 30px rgba(0,0,0,.14); transform: translateX(100%); visibility: hidden; transition: transform .25s ease, visibility 0s .25s;
+      padding: calc(14px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(30px + env(safe-area-inset-bottom)) 16px; }
+    body.show-side .side { transform: none; visibility: visible; transition: transform .25s ease; }
+    body.show-side #scrim { opacity: 1; pointer-events: auto; }
+    .xbtn { display: inline-block; }
+    #netbtn { display: inline-block; }
+    #themebtn { display: none; }
+    .top { gap: 8px; }
+    #search { flex: 1; width: auto; min-width: 100px; max-width: 340px; }
+    #jump { width: 130px; }
+    .top .btn .lb { display: none; }
+    .top .btn .ic { display: inline; }
+  }
+  @media (max-width: 899px) {
+    .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: calc(48px + env(safe-area-inset-top)) minmax(0, 1fr) auto; }
+    .rail { position: fixed; top: 0; left: 0; bottom: 0; width: min(360px, 88vw); z-index: 30; border-right: 0;
+      box-shadow: 8px 0 30px rgba(0,0,0,.14); transform: translateX(-100%); visibility: hidden; transition: transform .25s ease, visibility 0s .25s;
+      padding: env(safe-area-inset-top) 0 0 env(safe-area-inset-left); }
+    body.show-list .rail { transform: none; visibility: visible; transition: transform .25s ease; }
+    body.show-list #scrim { opacity: 1; pointer-events: auto; }
+    .railhead { display: flex; }
+    #list { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+    #mbar { display: flex; }
+    #netbtn, #random { display: none; }
+    .top .spacer { flex: 0; }
+    .sheet { padding: 28px 28px 32px; }
+    /* 책상 */
+    .dbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: calc(8px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left)); }
+    .dbar::-webkit-scrollbar { display: none; }
+    .dbar > * { flex: none; }
+    .dbar .ttl { order: -2; }
+    #dclose { order: -1; margin-right: 6px; }
+    .dbar .hint { display: none; }
+    #dexport { left: 8px; right: 8px; width: auto; bottom: calc(8px + env(safe-area-inset-bottom)); }
+  }
+  @media (max-width: 639px) {
+    .top { gap: 6px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
+    .brand { display: none; }
+    #search { min-width: 0; }
+    #jump { width: 88px; }
+    .top .btn { padding-left: 9px; padding-right: 9px; }
+    .sheet { padding: 20px 18px 28px; }
+    .sheet h1 { font-size: 23px; }
+    .meta { gap: 6px 10px; }
+    .body { font-size: 16.5px; line-height: 1.8; margin-top: 20px; }
+    .body table { display: block; overflow-x: auto; }
+    .body blockquote { padding: 4px 12px; }
+    .pager { margin-top: 32px; gap: 6px; }
+    .pager .p { padding: 8px 6px; }
+  }
+
+  /* 손가락으로 누르는 기기: 누를 곳 키우기, 단축키 안내 숨기기, 입력칸 16px(아이폰 자동 확대 방지) */
+  @media (pointer: coarse) {
+    .kbd, .help, .dbar .hint { display: none; }
+    input, select, textarea { font-size: 16px !important; }
+    .btn { padding-top: 7px; padding-bottom: 7px; }
+    .mini { padding: 6px 10px; }
+    .seg button { padding: 6px 10px; }
+    .tchip { padding: 5px 11px; }
+    .tg { padding: 3px 8px; font-size: 13px; }
+    .tag { padding: 3px 9px; font-size: 13px; }
+    .achip { padding: 3px 4px 3px 8px; }
+    .achip button { padding: 2px 6px; }
+    .row { padding-top: 9px; padding-bottom: 9px; }
+    .dense .row { padding-top: 6px; padding-bottom: 6px; }
+    .row .pin { opacity: .35; padding: 4px 6px; font-size: 14px; }
+    .nlist li { padding: 9px 8px; }
+    .toggles { gap: 16px; font-size: 14px; }
+    .toggles input { width: 18px; height: 18px; }
+    .pager .p { padding-top: 12px; padding-bottom: 12px; }
+    .dcard .dh { touch-action: none; padding: 9px 8px 9px 12px; }
+    .dcard .dh button { padding: 4px 7px; font-size: 14px; }
+    .dgrip { display: block; }
+    .dcard.min .dgrip { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="desk" hidden>
+  <div class="dbar">
+    <span class="ttl">🗂 책상 <small id="dcount" style="color:var(--muted);font-weight:400"></small></span>
+    <button class="btn" id="dadddraw" title="뽑기로 뽑은 카드를 올려요">＋ 뽑은 카드</button>
+    <button class="btn" id="daddnet" title="보고 있던 카드와 링크로 이어진 카드를 올려요">＋ 지금 카드와 이웃</button>
+    <button class="btn" id="daddcur" title="보고 있던 카드 한 장 (p)">＋ 지금 카드</button>
+    <button class="btn" id="daddnote" title="글쓰기용 메모지">＋ 메모</button>
+    <span class="sep"></span>
+    <button class="btn" id="dsnap" title="격자와 다른 카드 모서리에 맞춰 붙기">자석</button>
+    <button class="btn" id="dgrid" title="카드를 격자로 가지런히">정렬</button>
+    <button class="btn" id="dmin" title="모든 카드를 제목만 / 펼치기">접기</button>
+    <span class="sep"></span>
+    <button class="btn" id="dzout">－</button><span id="dzoom" style="font-family:var(--mono);font-size:12px;min-width:38px;text-align:center"></span><button class="btn" id="dzin">＋</button>
+    <span class="sep"></span>
+    <button class="btn" id="dexportbtn" title="지금 배치 순서대로 마크다운 문서 만들기">📄 md로 내보내기</button>
+    <button class="btn" id="dclear" title="책상의 카드를 모두 내려요">비우기</button>
+    <span class="hint">카드 속 링크 = 책상에 추가 · 📝 = 카드에 메모 · 제목줄 더블클릭 = 접기</span>
+    <button class="btn" id="dclose" title="닫기 (Esc, b)">닫기</button>
+  </div>
+  <div id="dexport" hidden>
+    <div class="r"><b style="font-size:14px">📄 마크다운으로 내보내기</b><span style="flex:1"></span><button class="btn" id="dxclose">닫기</button></div>
+    <div class="r"><span style="color:var(--muted)">제목</span><input type="text" id="dxtitle"></div>
+    <div class="r"><span style="color:var(--muted)">순서</span>
+      <div class="seg" id="dxorder"><button data-v="rows">줄 따라 (→ 다음 줄)</button><button data-v="cols">칸 따라 (↓ 다음 칸)</button></div></div>
+    <div class="r">
+      <label><input type="checkbox" id="dxheads"> 카드 제목을 소제목으로</label>
+      <label><input type="checkbox" id="dxmemo" checked> 카드 메모는 콜아웃으로</label>
+    </div>
+    <textarea id="dxtext" spellcheck="false"></textarea>
+    <div class="r"><button class="go" id="dxobs">Obsidian에 새 노트로</button><button class="btn" id="dxcopy">복사</button><button class="btn" id="dxdl">.md 파일로 저장</button>
+      <span id="dxmsg" style="color:var(--muted);font-size:12px"></span></div>
+    <div style="color:var(--faint);font-size:12px">카드 번호(주황 동그라미)가 문서 순서예요. 카드를 옮기면 순서가 바로 바뀌어요. 여기서 고친 내용은 이 창에만 남아요.</div>
+  </div>
+  <div id="dwrap"><div id="dsizer"><div id="dcanvas"><svg id="dlines"></svg></div></div></div>
+</div>
+<div id="drawpop" hidden>
+  <div><div class="lbl">어디서</div>
+    <div class="seg" id="dscope"><button data-v="all">전체</button><button data-v="filter">지금 필터</button></div>
+    <div id="dpoolinfo" style="font-size:12px;color:var(--muted);margin-top:4px"></div></div>
+  <div><div class="lbl">몇 장</div>
+    <div class="nrow"><input type="number" id="dn" min="1" max="200">
+      <button class="mini" data-n="1">1</button><button class="mini" data-n="3">3</button><button class="mini" data-n="5">5</button><button class="mini" data-n="10">10</button><button class="mini" data-n="20">20</button></div></div>
+  <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer"><input type="checkbox" id="dweighted"> 오래 안 본 카드 우선</label>
+  <button class="go" id="dgo">뽑기</button>
+</div>
+<div class="app">
+  <header class="top">
+    <div class="brand">카드 뷰어<small id="total"></small></div>
+    <input id="search" placeholder="제목·본문·태그 검색  ( / )" autocomplete="off">
+    <input id="jump" placeholder="ID·옛 번호로 이동 (g)" autocomplete="off" title="예: 221, #702.1, 20250117, 202501170003">
+    <div class="spacer"></div>
+    <button class="btn" id="random" title="랜덤 카드 한 장 (r)">🎲<span class="lb"> 랜덤</span><span class="kbd">r</span></button>
+    <button class="btn" id="drawbtn" title="여러 장 뽑기 (d)">🃏<span class="lb"> 뽑기</span><span class="kbd">d</span></button>
+    <button class="btn" id="deskbtn" title="책상 열기 (b)">🗂<span class="lb"> 책상</span> <span id="deskn"></span><span class="kbd">b</span></button>
+    <button class="btn" id="obsidian" title="Obsidian에서 열기 (o)"><span class="ic">↗</span><span class="lb">Obsidian</span><span class="kbd">o</span></button>
+    <button class="btn" id="themebtn" title="화면 밝기: 시스템 따라 → 밝게 → 어둡게 (t)">◐<span class="kbd">t</span></button>
+    <button class="btn" id="netbtn" title="네트워크·링크 목록">⇄<span class="lb"> 연결</span></button>
+  </header>
+
+  <aside class="rail">
+    <div class="railhead"><b>목록</b><span class="spacer"></span><button class="btn" id="railclose">닫기</button></div>
+    <div class="controls">
+      <div class="ctlrow">
+        <label class="lbl" for="sort">정렬</label>
+        <select class="sel" id="sort">
+          <option value="id">ID(작성순)</option>
+          <option value="back">백링크 많은 순</option>
+          <option value="links">연결 많은 순</option>
+          <option value="mtime">최근 수정순</option>
+          <option value="title">제목 가나다순</option>
+          <option value="year">출판연도순</option>
+          <option value="length">본문 길이순</option>
+        </select>
+        <button class="mini" id="dir" title="정렬 방향 바꾸기"></button>
+        <label class="lbl" for="group" style="margin-left:6px">묶기</label>
+        <select class="sel" id="group">
+          <option value="none">없음</option>
+          <option value="day">날짜</option>
+          <option value="month">월</option>
+          <option value="type">타입</option>
+          <option value="tag">첫 태그</option>
+          <option value="source">출처(SOURCE)</option>
+        </select>
+      </div>
+      <div class="types" id="types"></div>
+      <div class="ctlrow">
+        <button class="mini" id="ftoggle" title="필터 패널 (f)">필터 ▾<b id="fcount"></b></button>
+        <div class="seg" id="dense" title="목록 밀도">
+          <button data-v="compact">간단</button><button data-v="normal">기본</button><button data-v="preview">미리보기</button>
+        </div>
+        <select class="sel" id="presets" style="margin-left:auto;max-width:96px" title="저장한 필터 프리셋"></select>
+      </div>
+
+      <div class="fpanel" id="fpanel" hidden>
+        <div class="fsec">
+          <h4>태그 <span class="seg" id="tagmode"><button data-v="and">모두 포함</button><button data-v="or">하나라도</button></span></h4>
+          <input class="fin w100" id="taginput" list="taglist" placeholder="태그 입력 후 Enter  ( -태그 = 제외 )" autocomplete="off">
+          <datalist id="taglist"></datalist>
+          <div class="cloud" id="tagsel"></div>
+          <div class="cloud" id="tagcloud"></div>
+          <div class="hint">클릭 = 포함 · Shift+클릭 = 제외</div>
+        </div>
+        <div class="fsec">
+          <h4>기간 <small>card_id 날짜 기준</small></h4>
+          <div class="ctlrow">
+            <input type="month" class="fin" id="from"> ~ <input type="month" class="fin" id="to">
+          </div>
+          <div class="ctlrow" style="margin-top:6px">
+            <button class="mini" data-range="thisyear">올해</button>
+            <button class="mini" data-range="lastyear">작년</button>
+            <button class="mini" data-range="3m">최근 3개월</button>
+            <button class="mini" data-range="clear">지우기</button>
+          </div>
+        </div>
+        <div class="fsec">
+          <h4>연결</h4>
+          <div class="seg" id="conn" style="flex-wrap:wrap">
+            <button data-v="all">전체</button><button data-v="orphan">고아</button><button data-v="noback">백링크 없음</button><button data-v="branch">갈래</button><button data-v="around">이 카드 주변</button>
+          </div>
+          <div class="around" id="aroundlbl"></div>
+        </div>
+        <div class="fsec">
+          <h4>출처 <small>켜면 SOURCE 카드만</small></h4>
+          <div class="ctlrow"><input class="fin" id="sauthor" placeholder="저자" style="flex:1"><input class="fin" id="sjournal" placeholder="저널" style="flex:1"></div>
+          <div class="ctlrow" style="margin-top:6px">
+            <span class="lbl" style="font-size:11.5px;color:var(--muted)">연도</span>
+            <input class="fin year" id="syfrom" placeholder="부터" inputmode="numeric"> ~ <input class="fin year" id="syto" placeholder="까지" inputmode="numeric">
+          </div>
+          <div class="ctlrow" style="margin-top:6px">
+            <span style="font-size:11.5px;color:var(--muted)">PDF</span>
+            <span class="seg" id="spdf"><button data-v="any">상관없음</button><button data-v="yes">있음</button><button data-v="no">없음</button></span>
+          </div>
+          <div class="ctlrow" style="margin-top:6px">
+            <span style="font-size:11.5px;color:var(--muted)">citekey</span>
+            <span class="seg" id="scite"><button data-v="any">상관없음</button><button data-v="yes">있음</button><button data-v="no">없음</button></span>
+          </div>
+        </div>
+        <div class="fsec">
+          <h4>정리할 카드 <small>하나라도 해당</small></h4>
+          <div class="ctlrow" id="fix">
+            <button class="mini" data-v="notitle">제목 없음</button>
+            <button class="mini" data-v="notags">태그 없음</button>
+            <button class="mini" data-v="empty">본문 비어 있음</button>
+            <button class="mini" data-v="nodate">작성일 없음</button>
+            <button class="mini" data-v="dupid">ID 중복</button>
+          </div>
+        </div>
+        <div class="fsec">
+          <h4>프리셋·랜덤·화면</h4>
+          <div class="ctlrow">
+            <button class="mini" id="psave">＋ 지금 설정 저장</button>
+            <button class="mini" id="pdel">선택한 프리셋 삭제</button>
+          </div>
+          <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin-top:8px;cursor:pointer">
+            <input type="checkbox" id="weighted"> 랜덤은 오래 안 본 카드 우선
+          </label>
+          <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin-top:4px;cursor:pointer">
+            <input type="checkbox" id="startrandom"> 열 때마다 랜덤 카드로 시작
+          </label>
+          <div class="ctlrow" style="margin-top:8px">
+            <span style="font-size:11.5px;color:var(--muted)">화면</span>
+            <span class="seg" id="theme"><button data-v="auto">시스템 따라</button><button data-v="light">밝게</button><button data-v="dark">어둡게</button></span>
+          </div>
+        </div>
+      </div>
+
+      <div id="drawbar" hidden></div>
+      <div class="active" id="active"></div>
+      <div class="count"><span id="count"></span><span id="sortinfo"></span></div>
+      <div id="dupwarn" style="font-size:12px"></div>
+    </div>
+    <div id="list"></div>
+  </aside>
+
+  <main class="main" id="main"><div class="sheet"><div id="card"><p class="empty">불러오는 중…</p></div><div id="pager"></div></div></main>
+
+  <aside class="side">
+    <h3><span>네트워크</span><button class="btn xbtn" id="sideclose">닫기</button></h3>
+    <div class="toggles">
+      <label><input type="checkbox" id="hop2"> 2단계까지</label>
+      <label><input type="checkbox" id="loose"> 느슨한 이웃</label>
+    </div>
+    <svg id="graph"></svg>
+    <div class="legend">
+      <span><i style="border-color:var(--accent)"></i>나가는 링크</span>
+      <span><i style="border-color:var(--muted)"></i>백링크</span>
+      <span><i style="border-color:var(--faint);border-top-style:dashed"></i>느슨한 이웃</span>
+    </div>
+    <div id="lists"></div>
+    <div class="help">
+      <b>←/→</b> 이전·다음 카드 &nbsp; <b>r</b> 랜덤 &nbsp; <b>d</b> 여러 장 뽑기 &nbsp; <b>b</b> 책상 &nbsp; <b>p</b> 책상에 올리기 &nbsp; <b>/</b> 검색 &nbsp; <b>g</b> 번호 이동<br>
+      <b>f</b> 필터 패널 &nbsp; <b>t</b> 밝게·어둡게 &nbsp; <b>u</b> 갈래의 부모 카드 &nbsp; <b>o</b> Obsidian에서 열기<br>
+      <b>Esc</b> 입력 해제
+    </div>
+  </aside>
+
+  <nav id="mbar">
+    <button id="mlist"><span>☰</span><small>목록</small></button>
+    <button id="mprev"><span>‹</span><small>이전</small></button>
+    <button id="mrand"><span>🎲</span><small>랜덤</small></button>
+    <button id="mnext"><span>›</span><small>다음</small></button>
+    <button id="mnet"><span>⇄</span><small>연결 <b id="mnetn"></b></small></button>
+  </nav>
+</div>
+<div id="scrim"></div>
+<div id="tip"></div>
+
+<script>
+const STATIC = true; // 정적(암호화) 빌드에서 true로 바뀜
+const TYPES = ["SOURCE", "THO", "CIT", "SUM", "EXP"];
+const TYPE_LABEL = { SOURCE: "출처", THO: "생각", CIT: "인용", SUM: "요약", EXP: "실험" };
+const SORT_DEFAULT_DIR = { id: "asc", back: "desc", links: "desc", mtime: "desc", title: "asc", year: "desc", length: "desc" };
+const color = t => getComputedStyle(document.documentElement).getPropertyValue("--" + t).trim() || "#999";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])).replace(/\|/g, "&#124;");
+const clone = o => JSON.parse(JSON.stringify(o));
+
+/* ---------- 상태 ---------- */
+const DEFAULT = {
+  types: [...TYPES], tagsInc: [], tagsExc: [], tagMode: "and", from: "", to: "",
+  conn: "all", around: "", src: { author: "", journal: "", yFrom: "", yTo: "", pdf: "any", cite: "any" },
+  fix: [], q: "", sort: "id", dir: "asc", group: "day", dense: "normal",
+  draw: null, // 랜덤 뽑기: { ids, scope, pool, n }
+};
+const FILTER_KEYS = ["types", "tagsInc", "tagsExc", "tagMode", "from", "to", "conn", "around", "src", "fix", "q"];
+
+function mergeState(s) {
+  const out = clone(DEFAULT);
+  for (const k in s || {}) if (k in out) out[k] = k === "src" ? Object.assign(out.src, s.src) : s[k];
+  return out;
+}
+function readUrlState() {
+  const v = new URLSearchParams(location.search).get("v");
+  try { return v ? JSON.parse(v) : null; } catch { return null; }
+}
+let S = mergeState(readUrlState() || JSON.parse(localStorage.getItem("cardviewer.state") || "null"));
+const UI = Object.assign({ hop2: false, loose: false, panel: false, theme: "auto", weighted: true, startRandom: true, drawN: 5, drawScope: "filter" },
+  JSON.parse(localStorage.getItem("cardviewer.ui") || "{}"));
+let PRESETS = JSON.parse(localStorage.getItem("cardviewer.presets") || "{}");
+let SEEN = JSON.parse(localStorage.getItem("cardviewer.seen") || "{}");
+
+function stateDiff() {
+  const d = {};
+  for (const k in DEFAULT) if (JSON.stringify(S[k]) !== JSON.stringify(DEFAULT[k])) d[k] = S[k];
+  return d;
+}
+function persist() {
+  localStorage.setItem("cardviewer.state", JSON.stringify(S));
+  localStorage.setItem("cardviewer.ui", JSON.stringify(UI));
+  const d = stateDiff();
+  const qs = Object.keys(d).length ? "?v=" + encodeURIComponent(JSON.stringify(d)) : location.pathname;
+  history.replaceState(null, "", qs + location.hash);
+}
+
+/* ---------- 데이터 ---------- */
+let DATA, CARDS = [], BYID = {}, BYLEGACY = {}, TARGETS = {}, TAGFREQ = {}, VIEW = [], GROUPS = [], CUR = null;
+
+function fmtId(id) {
+  const m = id.match(/^(\d{4})(\d{2})(\d{2})(\d{4})(.*)$/);
+  return m ? { day: `${m[1]}.${m[2]}.${m[3]}`, month: `${m[1]}.${m[2]}`, seq: m[4], branch: m[5] } : { day: id, month: id, seq: "", branch: "" };
+}
+function snippetOf(body) {
+  const line = body.split("\n").map(l => l.trim()).find(l => l && !/^(#|---|!\[\[|\[\^|```|>?\s*\[!)/.test(l)) || "";
+  return line.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2").replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/[*_=`>]/g, "").replace(/\[\^[^\]]+\]/g, "").slice(0, 140);
+}
+
+async function load() {
+  DATA = STATIC ? await unlockData() : await (await fetch("/api/cards")).json();
+  CARDS = DATA.cards; TARGETS = DATA.targets;
+  BYID = {}; BYLEGACY = {}; TAGFREQ = {};
+  for (const c of CARDS) {
+    BYID[c.id] = c;
+    if (c.legacy) (BYLEGACY[c.legacy] ||= []).push(c);
+    for (const t of c.tags) TAGFREQ[t] = (TAGFREQ[t] || 0) + 1;
+    const f = fmtId(c.id);
+    c._day = f.day; c._month = f.month; c._ym = c.id.slice(0, 6);
+    c._len = c.body.replace(/\s+/g, "").length;
+    c._yearNum = parseInt(c.year, 10);
+    c._branch = /-\d+$/.test(c.id);
+    c._snip = snippetOf(c.body);
+    c._search = (c.title + " " + c.tags.join(" ") + " " + c.body + " " + c.citekey + " " + c.authors.join(" ")).toLowerCase();
+  }
+  for (const c of CARDS) if (c._branch) { const p = BYID[c.id.replace(/-\d+$/, "")]; if (p) p._hasKids = true; }
+  $("total").textContent = `${CARDS.length}장`;
+  $("taglist").innerHTML = Object.keys(TAGFREQ).sort((a, b) => TAGFREQ[b] - TAGFREQ[a]).map(t => `<option value="${esc(t)}">`).join("");
+}
+
+/* ---------- 필터 ---------- */
+const srcActive = () => { const s = S.src; return !!(s.author || s.journal || s.yFrom || s.yTo || s.pdf !== "any" || s.cite !== "any"); };
+let AROUND = null;
+
+function matches(c) {
+  if (!S.types.includes(c.type)) return false;
+  if (S.q) { const q = S.q.trim().toLowerCase(); if (q && !q.split(/\s+/).every(w => c._search.includes(w))) return false; }
+  if (S.tagsInc.length) {
+    const ok = S.tagMode === "and" ? S.tagsInc.every(t => c.tags.includes(t)) : S.tagsInc.some(t => c.tags.includes(t));
+    if (!ok) return false;
+  }
+  if (S.tagsExc.some(t => c.tags.includes(t))) return false;
+  if (S.from && c._ym < S.from.replace("-", "")) return false;
+  if (S.to && c._ym > S.to.replace("-", "")) return false;
+  switch (S.conn) {
+    case "orphan": if (c.out.length || c.back.length) return false; break;
+    case "noback": if (c.back.length) return false; break;
+    case "branch": if (!c._branch && !c._hasKids) return false; break;
+    case "around": if (AROUND && !AROUND.has(c.id)) return false; break;
+  }
+  if (srcActive()) {
+    const s = S.src;
+    if (c.type !== "SOURCE") return false;
+    if (s.author && !c.authors.join(" ").toLowerCase().includes(s.author.toLowerCase())) return false;
+    if (s.journal && !c.journal.toLowerCase().includes(s.journal.toLowerCase())) return false;
+    if (s.yFrom && !(c._yearNum >= +s.yFrom)) return false;
+    if (s.yTo && !(c._yearNum <= +s.yTo)) return false;
+    if (s.pdf !== "any" && c.hasPdf !== (s.pdf === "yes")) return false;
+    if (s.cite !== "any" && !!c.citekey !== (s.cite === "yes")) return false;
+  }
+  if (S.fix.length) {
+    const hit = { notitle: !c.hasTitle, notags: !c.tags.length, empty: c._len < 5, nodate: !c.date, dupid: !!c.dup };
+    if (!S.fix.some(f => hit[f])) return false;
+  }
+  return true;
+}
+
+function metricOf(c) {
+  switch (S.sort) {
+    case "back": return c.back.length;
+    case "links": return c.out.length + c.back.length;
+    case "mtime": return c.mtime;
+    case "year": return isNaN(c._yearNum) ? null : c._yearNum;
+    case "length": return c._len;
+    default: return null;
+  }
+}
+function comparator() {
+  const m = S.dir === "asc" ? 1 : -1;
+  if (S.sort === "id") return (a, b) => m * a.id.localeCompare(b.id);
+  if (S.sort === "title") return (a, b) => m * a.title.localeCompare(b.title, "ko") || a.id.localeCompare(b.id);
+  return (a, b) => {
+    const x = metricOf(a), y = metricOf(b);
+    if (x === null && y === null) return a.id.localeCompare(b.id);
+    if (x === null) return 1;
+    if (y === null) return -1;
+    return m * (x - y) || a.id.localeCompare(b.id);
+  };
+}
+
+function firstSource(c) {
+  if (c.type === "SOURCE") return c.id;
+  return c.out.find(o => BYID[o]?.type === "SOURCE") || "";
+}
+
+const filterSig = () => { let h = 0; for (const ch of JSON.stringify(FILTER_KEYS.map(k => S[k]))) h = (h * 31 + ch.charCodeAt(0)) | 0; return (h >>> 0).toString(36); };
+function filteredPool() { return CARDS.filter(matches); }
+function applyFilter() {
+  if (S.draw && S.draw.f !== filterSig()) S.draw = null; // 필터를 바꾸면 뽑기 해제
+  if (S.draw) {
+    const cards = S.draw.ids.map(id => BYID[id]).filter(Boolean);
+    if (cards.length) { GROUPS = [{ key: "", cards }]; VIEW = cards; return; }
+    S.draw = null;
+  }
+  AROUND = S.conn === "around" && BYID[S.around]
+    ? new Set([S.around, ...BYID[S.around].out, ...BYID[S.around].back]) : null;
+  const list = CARDS.filter(matches).sort(comparator());
+  const keyOf = {
+    none: () => "", day: c => c._day, month: c => c._month, type: c => c.type,
+    tag: c => c.tags[0] || "(태그 없음)", source: c => firstSource(c),
+  }[S.group];
+  const map = new Map();
+  for (const c of list) {
+    const k = keyOf(c);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(c);
+  }
+  GROUPS = [...map.entries()].map(([key, cards]) => {
+    if (S.group === "source" && key) {
+      const i = cards.findIndex(c => c.id === key);
+      if (i > 0) cards.unshift(...cards.splice(i, 1));
+    }
+    return { key, cards };
+  });
+  if (S.group === "source") { // '출처 없음'은 맨 뒤로
+    const i = GROUPS.findIndex(g => !g.key);
+    if (i >= 0) GROUPS.push(...GROUPS.splice(i, 1));
+  }
+  VIEW = GROUPS.flatMap(g => g.cards);
+}
+
+/* ---------- 왼쪽 패널 그리기 ---------- */
+function setSeg(id, v) { $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); }
+
+function syncControls() {
+  $("sort").value = S.sort; $("group").value = S.group;
+  $("dir").textContent = S.dir === "asc" ? "↑" : "↓";
+  $("dir").title = (S.dir === "asc" ? "오름차순" : "내림차순") + " · 클릭해서 바꾸기";
+  setSeg("dense", S.dense); setSeg("tagmode", S.tagMode); setSeg("conn", S.conn);
+  setSeg("spdf", S.src.pdf); setSeg("scite", S.src.cite); setSeg("theme", UI.theme);
+  $("fix").querySelectorAll("button").forEach(b => b.classList.toggle("on", S.fix.includes(b.dataset.v)));
+  const setVal = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+  setVal("from", S.from); setVal("to", S.to); setVal("sauthor", S.src.author); setVal("sjournal", S.src.journal);
+  setVal("syfrom", S.src.yFrom); setVal("syto", S.src.yTo); setVal("search", S.q);
+  $("weighted").checked = UI.weighted;
+  $("fpanel").hidden = !UI.panel;
+  $("ftoggle").firstChild.textContent = UI.panel ? "필터 ▴" : "필터 ▾";
+  $("aroundlbl").innerHTML = S.conn === "around"
+    ? (BYID[S.around] ? `기준 카드: <b>${esc(BYID[S.around].title)}</b> · <a href="#" id="aroundnow" style="color:var(--accent)">지금 카드로 바꾸기</a>` : "기준 카드를 찾을 수 없어요.") : "";
+  $("presets").innerHTML = `<option value="">프리셋…</option>` +
+    Object.keys(PRESETS).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+}
+
+function renderTypes() {
+  const counts = {};
+  for (const c of CARDS) counts[c.type] = (counts[c.type] || 0) + 1;
+  $("types").innerHTML = TYPES.filter(t => counts[t]).map(t =>
+    `<span class="tchip ${S.types.includes(t) ? "" : "off"}" data-t="${t}" title="${TYPE_LABEL[t]} · Shift+클릭 = 이것만">
+      <span class="dot" style="background:${color(t)}"></span>${t}<small>${counts[t]}</small></span>`).join("");
+}
+
+function renderTagPanel() {
+  $("tagsel").innerHTML = [
+    ...S.tagsInc.map(t => `<span class="tg inc" data-tagsel="${esc(t)}" title="클릭해서 빼기">#${esc(t)} ✕</span>`),
+    ...S.tagsExc.map(t => `<span class="tg exc" data-tagsel="${esc(t)}" title="클릭해서 빼기">#${esc(t)} ✕</span>`),
+  ].join("");
+  // 지금 결과 안에서 자주 쓰인 태그 (선택한 것 제외)
+  const freq = {};
+  for (const c of VIEW) for (const t of c.tags) freq[t] = (freq[t] || 0) + 1;
+  const chosen = new Set([...S.tagsInc, ...S.tagsExc]);
+  $("tagcloud").innerHTML = Object.keys(freq).filter(t => !chosen.has(t))
+    .sort((a, b) => freq[b] - freq[a]).slice(0, 24)
+    .map(t => `<span class="tg" data-tagpick="${esc(t)}">#${esc(t)}<small>${freq[t]}</small></span>`).join("");
+}
+
+function activeChips() {
+  const chips = [];
+  const off = TYPES.filter(t => !S.types.includes(t));
+  if (off.length) chips.push(["타입: " + S.types.join(", "), () => (S.types = [...TYPES])]);
+  if (S.q) chips.push([`검색: ${S.q}`, () => (S.q = "")]);
+  S.tagsInc.forEach(t => chips.push([`${S.tagMode === "or" && S.tagsInc.length > 1 ? "또는 " : ""}#${t}`, () => (S.tagsInc = S.tagsInc.filter(x => x !== t))]));
+  S.tagsExc.forEach(t => chips.push([`제외 #${t}`, () => (S.tagsExc = S.tagsExc.filter(x => x !== t))]));
+  if (S.from || S.to) chips.push([`기간: ${S.from || "처음"} ~ ${S.to || "지금"}`, () => (S.from = S.to = "")]);
+  const connLbl = { orphan: "고아 카드", noback: "백링크 없음", branch: "갈래 카드", around: "주변: " + (BYID[S.around]?.title || "") };
+  if (S.conn !== "all") chips.push([connLbl[S.conn], () => { S.conn = "all"; S.around = ""; }]);
+  const s = S.src;
+  if (s.author) chips.push([`저자: ${s.author}`, () => (s.author = "")]);
+  if (s.journal) chips.push([`저널: ${s.journal}`, () => (s.journal = "")]);
+  if (s.yFrom || s.yTo) chips.push([`출판: ${s.yFrom || "…"}~${s.yTo || "…"}`, () => (s.yFrom = s.yTo = "")]);
+  if (s.pdf !== "any") chips.push([`PDF ${s.pdf === "yes" ? "있음" : "없음"}`, () => (s.pdf = "any")]);
+  if (s.cite !== "any") chips.push([`citekey ${s.cite === "yes" ? "있음" : "없음"}`, () => (s.cite = "any")]);
+  const fixLbl = { notitle: "제목 없음", notags: "태그 없음", empty: "본문 비어 있음", nodate: "작성일 없음", dupid: "ID 중복" };
+  if (S.fix.length) chips.push(["정리: " + S.fix.map(f => fixLbl[f]).join("·"), () => (S.fix = [])]);
+  return chips;
+}
+let CHIP_ACTIONS = [];
+function renderActive() {
+  const chips = activeChips();
+  CHIP_ACTIONS = chips.map(c => c[1]);
+  $("fcount").textContent = chips.length || "";
+  $("active").innerHTML = chips.map(([label], i) =>
+    `<span class="achip" title="${esc(label)}"><span>${esc(label)}</span><button data-chip="${i}" title="해제">✕</button></span>`).join("")
+    + (chips.length > 1 ? `<button class="clearall" id="clearall">모두 해제</button>` : "");
+  const dups = CARDS.filter(c => c.dup).length;
+  $("dupwarn").innerHTML = dups ? `<a href="#" id="showdups">⚠ card_id가 겹치는 카드 ${dups}장</a>` : "";
+  $("count").textContent = VIEW.length === CARDS.length ? `전체 ${CARDS.length}장` : `${VIEW.length}장 / 전체 ${CARDS.length}장`;
+  $("sortinfo").textContent = S.group !== "none" && !S.draw ? `${GROUPS.length}묶음` : "";
+  if (S.draw) $("count").textContent = `뽑은 ${VIEW.length}장`;
+  renderDrawBar();
+}
+
+function metricLabel(c) {
+  const v = metricOf(c);
+  switch (S.sort) {
+    case "back": return `← ${v}`;
+    case "links": return `⇄ ${v}`;
+    case "mtime": { const d = new Date(c.mtime * 1000); return `수정 ${d.getFullYear() % 100}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`; }
+    case "year": return v === null ? "" : String(v);
+    case "length": return v >= 1000 ? (v / 1000).toFixed(1) + "k자" : v + "자";
+    default: return "";
+  }
+}
+
+function groupHead(g) {
+  let label = g.key, txt = false, link = "";
+  if (S.group === "none" || S.draw) return "";
+  if (S.group === "type") { label = `${g.key} · ${TYPE_LABEL[g.key] || ""}`; txt = true; }
+  if (S.group === "tag") { label = g.key.startsWith("(") ? g.key : "#" + g.key; txt = true; }
+  if (S.group === "source") {
+    txt = true;
+    if (!g.key) label = "출처 연결 없음";
+    else if (g.cards[0].id === g.key) label = g.cards.length > 1 ? `출처 + 연결 카드 ${g.cards.length - 1}장` : "출처";
+    else { label = BYID[g.key].title; link = g.key; }
+  }
+  return `<div class="ghead ${txt ? "txt" : ""}"><span class="gl">${link ? `<a data-id="${link}">${esc(label)}</a>` : esc(label)}</span><small>${g.cards.length}</small></div>`;
+}
+
+function renderList() {
+  const showDay = S.draw || !["day"].includes(S.group);
+  let html = "";
+  for (const g of GROUPS) {
+    html += groupHead(g);
+    for (const c of g.cards) {
+      const f = fmtId(c.id);
+      const sub = !S.draw && S.group === "source" && g.key && c.id !== g.key;
+      const idpart = showDay ? `${f.day}${f.seq ? "·" + f.seq : ""}${f.branch}` : `${f.seq}${f.branch}`;
+      const meta = S.dense === "compact" ? "" :
+        `<div class="m"><span>${idpart}${c.legacy ? " · #" + esc(c.legacy) : ""}</span><span class="metric">${esc(metricLabel(c))}</span></div>`;
+      const snip = S.dense === "preview" && c._snip ? `<div class="s">${esc(c._snip)}</div>` : "";
+      html += `<div class="row ${sub ? "sub" : ""} ${CUR && c.id === CUR.id ? "cur" : ""}" data-id="${c.id}" title="${esc(c.title)}">
+        <span class="dot" style="background:${color(c.type)}"></span>
+        <div style="min-width:0"><div class="t">${esc(c.title)}</div>${meta}${snip}</div>
+        <button class="pin ${onDesk(c.id) ? "on" : ""}" data-pin="${c.id}" title="${onDesk(c.id) ? "책상에서 내리기" : "책상에 올리기"}">📌</button></div>`;
+    }
+  }
+  $("list").className = S.dense === "compact" ? "dense" : "";
+  $("list").innerHTML = html || `<p class="empty" style="padding:12px 16px">조건에 맞는 카드가 없어요.</p>`;
+  scrollListToCur();
+}
+
+function scrollListToCur() {
+  $("list").querySelectorAll(".row.cur").forEach(r => r.classList.remove("cur"));
+  const el = CUR && $("list").querySelector(`.row[data-id="${CSS.escape(CUR.id)}"]`);
+  if (el) { el.classList.add("cur"); el.scrollIntoView({ block: "nearest" }); }
+}
+
+function update() {
+  applyFilter();
+  syncControls(); renderTypes(); renderTagPanel(); renderActive(); renderList();
+  if (CUR) { renderPager(); markTags(); }
+  persist();
+}
+
+/* ---------- 본문 렌더링 ---------- */
+function wikilinkHtml(inner, embed) {
+  inner = inner.replace(/\\\|/g, "|");
+  const [rawTarget, disp] = inner.split("|");
+  const target = rawTarget.trim();
+  const info = TARGETS[target] || { kind: "missing" };
+  const noAnchor = target.split(/[#^]/)[0];
+  const numericDisp = disp && /^\d+(\.\d+)*$/.test(disp.trim());
+  let label = disp && !numericDisp ? disp.trim() : noAnchor;
+  if (info.kind === "card") {
+    const c = BYID[info.id];
+    if (embed) return `<div class="embed"><div class="lbl">↳ 임베드된 카드</div><a class="wl card" data-id="${c.id}">${esc(c.title)}</a></div>`;
+    if (!disp || numericDisp) label = /^\d+(\.\d+)*(_[A-Z]+)?$/.test(noAnchor) ? c.title : noAnchor;
+    return `<a class="wl card" data-id="${c.id}" title="${esc(c.title)}">${esc(label)}</a>`;
+  }
+  if (!STATIC && info.kind === "file" && embed && /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(info.path))
+    return `<img src="/vault/${info.path.split("/").map(encodeURIComponent).join("/")}" alt="${esc(label)}">`;
+  if (info.kind === "note" || info.kind === "file")
+    return `<a class="wl note" data-path="${esc(info.path)}" title="Obsidian에서 열기">${embed ? "↳ " : ""}${esc(label)}</a>`;
+  return `<a class="wl missing" title="볼트에 없는 노트">${esc(label)}</a>`;
+}
+
+function renderMarkdown(src) {
+  src = src.replace(/%%[\s\S]*?%%/g, "");
+  const fns = [];
+  src = src.replace(/^\[\^([^\]]+)\]:[ \t]*(.*)$/gm, (_, k, v) => { fns.push([k, v]); return ""; });
+  const fnIndex = Object.fromEntries(fns.map(([k], i) => [k, i + 1]));
+  const codes = [];
+  src = src.replace(/```[\s\S]*?```|`[^`\n]+`/g, m => { codes.push(m); return `\u0000C${codes.length - 1}\u0000`; });
+  src = src.replace(/(!?)\[\[([^\[\]]+?)\]\]/g, (_, bang, inner) => wikilinkHtml(inner, !!bang));
+  src = src.replace(/==([^=\n]+)==/g, "<mark>$1</mark>");
+  src = src.replace(/\[\^([^\]]+)\]/g, (_, k) => fnIndex[k] ? `<sup>${fnIndex[k]}</sup>` : `[^${k}]`);
+  src = src.replace(/\u0000C(\d+)\u0000/g, (_, i) => codes[+i]);
+  let html = marked.parse(src, { gfm: true, breaks: true });
+  html = html.replace(/<blockquote>\s*<p>\[!(\w+)\][-+]?\s*([^\n<]*)/g,
+    (_, type, title) => `<blockquote class="callout"><p><b>${esc(title || type)}</b><br>`);
+  if (fns.length) {
+    const inl = s => marked.parseInline(s.replace(/(!?)\[\[([^\[\]]+?)\]\]/g, (_, b, i) => wikilinkHtml(i, !!b)));
+    html += `<div class="fns"><ol>${fns.map(([, v]) => `<li>${inl(v)}</li>`).join("")}</ol></div>`;
+  }
+  return html;
+}
+
+/* ---------- 카드 표시 ---------- */
+const parentOf = c => { const m = c.id.match(/^(.*)-\d+$/); return m ? BYID[m[1]] : null; };
+const childrenOf = c => CARDS.filter(x => x.id.startsWith(c.id + "-") && /^-\d+$/.test(x.id.slice(c.id.length)));
+
+function navOrder() {
+  if (!CUR) return { prev: null, next: null, pos: "" };
+  const i = VIEW.findIndex(c => c.id === CUR.id);
+  if (i >= 0) return { prev: VIEW[i - 1] || null, next: VIEW[i + 1] || null, pos: `${i + 1} / ${VIEW.length}` };
+  if (S.sort === "id" && S.group !== "source" && S.dir === "asc") {
+    const j = VIEW.findIndex(c => c.id > CUR.id);
+    return { prev: (j < 0 ? VIEW[VIEW.length - 1] : VIEW[j - 1]) || null, next: j < 0 ? null : VIEW[j], pos: `목록 밖 · ${VIEW.length}장` };
+  }
+  return { prev: null, next: VIEW[0] || null, pos: `목록 밖 · ${VIEW.length}장` };
+}
+
+function renderPager() {
+  const nav = navOrder();
+  $("pager").innerHTML = `<div class="pager">
+    <div class="p prev" ${nav.prev ? `data-id="${nav.prev.id}"` : 'style="visibility:hidden"'}><div class="l">← 이전</div><div class="tt">${esc(nav.prev?.title)}</div></div>
+    <div class="pos">${nav.pos}</div>
+    <div class="p next" ${nav.next ? `data-id="${nav.next.id}"` : 'style="visibility:hidden"'}><div class="l">다음 →</div><div class="tt">${esc(nav.next?.title)}</div></div></div>`;
+  $("mprev").disabled = !nav.prev; $("mnext").disabled = !nav.next;
+}
+function markTags() {
+  $("card").querySelectorAll(".tag").forEach(el => el.classList.toggle("inc", S.tagsInc.includes(el.dataset.tag)));
+}
+
+function show(id, push = true) {
+  const c = BYID[id];
+  if (!c) return;
+  CUR = c;
+  SEEN[c.id] = Date.now();
+  localStorage.setItem("cardviewer.seen", JSON.stringify(SEEN));
+  if (push && decodeURIComponent(location.hash.slice(1)) !== id) history.pushState(null, "", location.search + "#" + id);
+  const parent = parentOf(c), kids = childrenOf(c);
+  const biblio = c.type === "SOURCE" && (c.authors.length || c.year || c.journal)
+    ? `<div class="biblio">${esc(c.authors.join(", "))}${c.year ? ` (${esc(c.year)})` : ""}${c.journal ? ` · <i>${esc(c.journal)}</i>` : ""}</div>` : "";
+  const thread = parent || kids.length ? `<div class="thread">갈래
+      ${parent ? `<span>↑ <a class="wl card" data-id="${parent.id}">${esc(parent.title)}</a></span>` : ""}
+      ${kids.map(k => `<span>↓ <a class="wl card" data-id="${k.id}">${esc(k.title)}</a></span>`).join("")}</div>` : "";
+  $("card").innerHTML = `
+    <div class="meta">
+      <span class="badge" style="background:${color(c.type)}">${c.type}</span>
+      <span class="mono" title="card_id">${esc(c.dup || c.id)}</span>
+      ${c.dup ? `<span style="color:var(--neg)" title="같은 card_id를 쓰는 카드가 또 있어요. Obsidian에서 한쪽 ID를 1분 뒤로 고쳐주세요.">⚠ ID 중복</span>` : ""}
+      ${c.legacy ? `<span class="mono" title="옛 번호(legacy_id)">#${esc(c.legacy)}</span>` : ""}
+      ${c.date ? `<span>작성 ${esc(c.date)}</span>` : ""}
+      ${c.citekey ? `<span class="mono">@${esc(c.citekey)}</span>` : ""}
+      <span>← ${c.back.length} · → ${c.out.length}</span>
+      <a href="#" id="pincur" style="color:var(--accent);margin-left:auto" title="책상에 올리기/내리기 (p)">${onDesk(c.id) ? "📌 책상에 있음" : "＋ 책상에"}</a>
+    </div>
+    <h1>${esc(c.title)}</h1>
+    ${biblio}
+    ${c.tags.length ? `<div class="tags">${c.tags.map(t => `<span class="tag" data-tag="${esc(t)}" title="클릭 = 이 태그로 거르기">#${esc(t)}</span>`).join("")}</div>` : ""}
+    ${thread}
+    <div class="body">${c.body.trim() ? renderMarkdown(c.body) : `<p class="empty">본문이 비어 있어요.</p>`}</div>`;
+  markTags();
+  renderPager();
+  $("main").scrollTop = 0;
+  document.title = `${c.title} · 카드 뷰어`;
+  scrollListToCur();
+  renderSide();
+}
+
+/* ---------- 느슨한 이웃 ---------- */
+function looseNeighbors(c, limit = 10) {
+  const direct = new Set([c.id, ...c.out, ...c.back]);
+  const score = {}, why = {};
+  const add = (id, s, reason) => {
+    if (direct.has(id)) return;
+    score[id] = (score[id] || 0) + s;
+    (why[id] ||= new Set()).add(reason);
+  };
+  for (const t of c.tags) {
+    const n = TAGFREQ[t];
+    if (n > 80) continue;
+    for (const x of CARDS) if (x.id !== c.id && x.tags.includes(t)) add(x.id, 1 / Math.log2(1 + n), "#" + t);
+  }
+  for (const o of c.out) for (const x of BYID[o].back) add(x, 1.2, "같이 링크: " + BYID[o].title);
+  for (const b of c.back) for (const x of BYID[b].out) add(x, 1.0, "함께 링크됨: " + BYID[b].title);
+  return Object.entries(score).sort((a, b) => b[1] - a[1]).slice(0, limit)
+    .map(([id]) => ({ card: BYID[id], why: [...why[id]].slice(0, 3).join(" · ") }));
+}
+
+/* ---------- 오른쪽 패널 ---------- */
+function renderSide() {
+  const c = CUR;
+  const outs = c.out.map(i => BYID[i]), backs = c.back.map(i => BYID[i]);
+  const loose = UI.loose ? looseNeighbors(c) : [];
+  drawGraph(c, loose);
+  $("mnetn").textContent = new Set([...c.out, ...c.back]).size || "";
+  const li = (x, why = "") => `<li data-id="${x.id}"><span class="dot" style="background:${color(x.type)}"></span>
+      <div><div class="t">${esc(x.title)}</div>${why ? `<div class="why">${esc(why)}</div>` : ""}</div></li>`;
+  const sec = (title, items, empty) => `<h3><span>${title}</span><span>${items.length}</span></h3>` +
+    (items.length ? `<ul class="nlist">${items.join("")}</ul>` : `<p class="empty" style="margin:2px 6px;font-size:12.5px">${empty}</p>`);
+  $("lists").innerHTML =
+    sec("나가는 링크", outs.map(x => li(x)), "이 카드가 링크한 카드가 없어요.") +
+    sec("백링크", backs.map(x => li(x)), "이 카드를 링크한 카드가 없어요.") +
+    (UI.loose ? sec("느슨한 이웃", loose.map(l => li(l.card, l.why)), "비슷한 카드를 찾지 못했어요.") : "");
+}
+
+function drawGraph(c, loose) {
+  const svg = $("graph");
+  const W = svg.clientWidth || 326, H = svg.clientHeight || 330, cx = W / 2, cy = H / 2;
+  const nodes = new Map(), edges = [];
+  nodes.set(c.id, { card: c, x: cx, y: cy, r: 9, level: 0 });
+  const first = [...new Set([...c.out, ...c.back])];
+  const R1 = first.length > 14 ? 118 : 100;
+  first.forEach((id, i) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(first.length, 1);
+    nodes.set(id, { card: BYID[id], x: cx + R1 * Math.cos(a), y: cy + R1 * Math.sin(a), r: 6, level: 1, a });
+    const o = c.out.includes(id), b = c.back.includes(id);
+    edges.push({ s: c.id, t: id, kind: o && b ? "both" : o ? "out" : "back" });
+  });
+  if (UI.hop2) {
+    const R2 = 150;
+    for (const id of first) {
+      const p = nodes.get(id);
+      const sec = [...new Set([...BYID[id].out, ...BYID[id].back])].filter(x => !nodes.has(x)).slice(0, 6);
+      sec.forEach((sid, k) => {
+        const a = p.a + (k - (sec.length - 1) / 2) * 0.16;
+        nodes.set(sid, { card: BYID[sid], x: cx + R2 * Math.cos(a), y: cy + R2 * Math.sin(a), r: 4, level: 2 });
+      });
+      for (const sid of [...BYID[id].out, ...BYID[id].back]) if (nodes.has(sid) && nodes.get(sid).level === 2)
+        edges.push({ s: id, t: sid, kind: "hop" });
+    }
+  }
+  if (loose.length) {
+    const R3 = UI.hop2 ? 172 : 150;
+    loose.forEach((l, i) => {
+      if (nodes.has(l.card.id)) return;
+      const a = -Math.PI / 2 + Math.PI / loose.length + (2 * Math.PI * i) / loose.length;
+      nodes.set(l.card.id, { card: l.card, x: cx + R3 * Math.cos(a), y: cy + R3 * Math.sin(a), r: 5, level: 3 });
+      edges.push({ s: c.id, t: l.card.id, kind: "loose" });
+    });
+  }
+  const showLabels = nodes.size <= 14;
+  const stroke = { out: "var(--accent)", back: "var(--muted)", both: "var(--accent)", hop: "var(--ghop)", loose: "var(--faint)" };
+  let s = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+    <path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>`;
+  for (const e of edges) {
+    const a = nodes.get(e.s), b = nodes.get(e.t);
+    let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
+    const d = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / d, uy = (y2 - y1) / d;
+    x1 += ux * a.r; y1 += uy * a.r; x2 -= ux * (b.r + 2); y2 -= uy * (b.r + 2);
+    const mk = e.kind === "out" ? 'marker-end="url(#arr)"' : e.kind === "back" ? 'marker-start="url(#arr)"'
+      : e.kind === "both" ? 'marker-start="url(#arr)" marker-end="url(#arr)"' : "";
+    s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke[e.kind]}" stroke-width="${e.kind === "hop" ? 1 : 1.5}"
+      ${e.kind === "loose" ? 'stroke-dasharray="3 3"' : ""} ${mk}/>`;
+  }
+  for (const [id, n] of nodes) {
+    const op = n.level === 2 ? 0.75 : 1;
+    s += `<g class="node" data-id="${id}" data-title="${esc(n.card.title)}" opacity="${op}">
+      <circle cx="${n.x}" cy="${n.y}" r="${n.r}" fill="${color(n.card.type)}" stroke="${n.level === 0 ? "var(--ink)" : "var(--paper)"}" stroke-width="${n.level === 0 ? 2 : 1.5}"/>
+      ${(showLabels && n.level !== 2) || n.level === 0 ? `<text x="${n.x}" y="${n.y + n.r + 12}" text-anchor="middle">${esc(trunc(n.card.title, n.level === 0 ? 16 : 9))}</text>` : ""}</g>`;
+  }
+  if (nodes.size === 1) s += `<text x="${cx}" y="${cy + 34}" text-anchor="middle" style="fill:var(--faint)">직접 연결된 카드가 없어요</text>`;
+  const xs = [...nodes.values()].map(n => n.x), ys = [...nodes.values()].map(n => n.y);
+  const pad = 34, minX = Math.min(cx - 120, ...xs) - pad, maxX = Math.max(cx + 120, ...xs) + pad;
+  const minY = Math.min(cy - 120, ...ys) - pad / 2, maxY = Math.max(cy + 120, ...ys) + pad;
+  svg.setAttribute("viewBox", `${minX} ${minY} ${maxX - minX} ${maxY - minY}`);
+  svg.innerHTML = s;
+}
+const trunc = (s, n) => (s.length > n ? s.slice(0, n) + "…" : s);
+
+/* ---------- 이동 ---------- */
+function go(dir) {
+  const nav = navOrder();
+  const t = dir < 0 ? nav.prev : nav.next;
+  if (t) show(t.id);
+}
+function random(push = true) {
+  const pool = (VIEW.length ? VIEW : CARDS).filter(c => c !== CUR || VIEW.length === 1);
+  if (!pool.length) return;
+  let pick = pool[Math.floor(Math.random() * pool.length)];
+  if (UI.weighted) {
+    const now = Date.now();
+    const w = pool.map(c => SEEN[c.id] ? Math.min((now - SEEN[c.id]) / 864e5, 60) + 0.3 : 90);
+    let r = Math.random() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) { pick = pool[i]; break; } }
+  }
+  show(pick.id, push);
+}
+/* ---------- 여러 장 뽑기 ---------- */
+function weightOf(c, now) { return SEEN[c.id] ? Math.min((now - SEEN[c.id]) / 864e5, 60) + 0.3 : 90; }
+function sample(pool, n, weighted) {
+  const now = Date.now();
+  // 가중치 비복원 추출 (Efraimidis–Spirakis): 키 = U^(1/w), 큰 순으로 n장
+  return pool.map(c => ({ c, k: Math.pow(Math.random(), 1 / (weighted ? weightOf(c, now) : 1)) }))
+    .sort((a, b) => b.k - a.k).slice(0, n).map(x => x.c);
+}
+function drawPoolFor(scope) {
+  const saved = S.draw; S.draw = null;
+  const pool = scope === "all" ? CARDS : filteredPool();
+  S.draw = saved; return pool;
+}
+function draw(scope = UI.drawScope, n = UI.drawN) {
+  const pool = drawPoolFor(scope);
+  if (!pool.length) return;
+  const picked = sample(pool, Math.max(1, Math.min(n, pool.length)), UI.weighted);
+  S.draw = { ids: picked.map(c => c.id), scope, pool: pool.length, n, f: filterSig() };
+  closeDrawPop(); update(); show(picked[0].id);
+}
+function exitDraw() { const keep = CUR?.id; S.draw = null; update(); if (keep) show(keep, false); }
+function renderDrawBar() {
+  const bar = $("drawbar");
+  bar.hidden = !S.draw;
+  if (!S.draw) return;
+  const from = S.draw.scope === "all" || S.draw.pool === CARDS.length ? "전체" : "필터";
+  bar.innerHTML = `<span>🃏 <b>${S.draw.ids.length}장</b></span><span class="sp">${from} ${S.draw.pool}장 중에서</span>
+    <button id="redraw" title="같은 조건으로 다시 (d d)">다시 뽑기</button><button id="exitdraw" title="원래 목록으로">✕</button>`;
+}
+function openDrawPop() {
+  const pop = $("drawpop"), r = $("drawbtn").getBoundingClientRect();
+  pop.style.top = r.bottom + 6 + "px"; pop.style.left = Math.max(8, Math.min(r.right - 268, innerWidth - 276)) + "px";
+  setSeg("dscope", UI.drawScope); $("dn").value = UI.drawN; $("dweighted").checked = UI.weighted;
+  const n = drawPoolFor("filter").length;
+  $("dpoolinfo").textContent = UI.drawScope === "all" ? `전체 ${CARDS.length}장에서` : `지금 필터 ${n}장에서` + (n === CARDS.length ? " (필터 없음)" : "");
+  pop.hidden = false; $("dgo").focus();
+}
+function closeDrawPop() { $("drawpop").hidden = true; }
+$("drawbtn").onclick = e => { e.stopPropagation(); $("drawpop").hidden ? openDrawPop() : closeDrawPop(); };
+$("drawpop").addEventListener("click", e => {
+  e.stopPropagation();
+  const sc = e.target.closest("#dscope button");
+  if (sc) { UI.drawScope = sc.dataset.v; persist(); openDrawPop(); }
+  const nb = e.target.closest("[data-n]");
+  if (nb) { UI.drawN = +nb.dataset.n; $("dn").value = UI.drawN; persist(); }
+});
+$("dn").addEventListener("input", e => { const v = parseInt(e.target.value, 10); if (v > 0) { UI.drawN = Math.min(v, 200); persist(); } });
+$("dn").addEventListener("keydown", e => { if (e.key === "Enter") draw(); });
+$("dweighted").onchange = e => { UI.weighted = e.target.checked; persist(); };
+$("dgo").onclick = () => draw();
+document.addEventListener("click", e => { if (!$("drawpop").hidden && !e.target.closest("#drawpop")) closeDrawPop(); });
+$("drawbar").addEventListener("click", e => {
+  if (e.target.id === "redraw") draw(S.draw.scope, S.draw.n);
+  if (e.target.id === "exitdraw") exitDraw();
+});
+
+/* ---------- 책상 (카드 펼쳐 놓기) ---------- */
+const DESK = Object.assign({ items: [], snap: true, zoom: 1 }, JSON.parse(localStorage.getItem("cardviewer.desk") || "{}"));
+const DW = 320, DH = 360, GAP = 30, GRID = 20;
+const onDesk = id => DESK.items.some(it => it.id === id);
+function saveDesk() { localStorage.setItem("cardviewer.desk", JSON.stringify(DESK)); $("deskn").textContent = DESK.items.length || ""; }
+function deskOpen() { return !$("desk").hidden; }
+function viewCenter() {
+  const w = $("dwrap"), z = DESK.zoom;
+  return { x: (w.scrollLeft + w.clientWidth / 2) / z, y: (w.scrollTop + w.clientHeight / 2) / z };
+}
+function overlaps(x, y, w, h, skip) {
+  return DESK.items.some(it => it !== skip && x < it.x + it.w + 10 && x + w + 10 > it.x && y < it.y + (it.min ? 40 : it.h) + 10 && y + h + 10 > it.y);
+}
+function freeSpot(x, y, w = DW, h = DH) {
+  // (x,y) 근처에서 겹치지 않는 자리를 나선형으로 찾음
+  for (let r = 0; r < 40; r++) for (let a = 0; a < Math.max(1, r * 6); a++) {
+    const t = a / Math.max(1, r * 6) * 2 * Math.PI;
+    const nx = Math.max(20, Math.round((x + Math.cos(t) * r * 60) / GRID) * GRID), ny = Math.max(20, Math.round((y + Math.sin(t) * r * 60) / GRID) * GRID);
+    if (!overlaps(nx, ny, w, h)) return { x: nx, y: ny };
+  }
+  return { x, y };
+}
+function addToDesk(ids, opts = {}) {
+  const fresh = ids.filter(id => BYID[id] && !onDesk(id));
+  const c0 = opts.at || viewCenter();
+  if (opts.ring && fresh.length) {
+    // 가운데 카드 + 둘레
+    const [hub, ...rest] = fresh[0] === opts.ring ? fresh : [opts.ring, ...fresh.filter(i => i !== opts.ring)];
+    if (!onDesk(hub)) DESK.items.push({ id: hub, ...freeSpot(c0.x - DW / 2, c0.y - DH / 2), w: DW, h: DH });
+    const H = DESK.items.find(it => it.id === hub);
+    const R = Math.max(430, rest.length * 70);
+    rest.filter(id => !onDesk(id)).forEach((id, i, arr) => {
+      const t = -Math.PI / 2 + i / arr.length * 2 * Math.PI;
+      DESK.items.push({ id, ...freeSpot(H.x + Math.cos(t) * R, H.y + Math.sin(t) * R * 0.8), w: DW, h: DH });
+    });
+  } else {
+    const cols = Math.max(1, Math.min(fresh.length, Math.floor($("dwrap").clientWidth / DESK.zoom / (DW + GAP)) || 3));
+    const x0 = c0.x - (cols * (DW + GAP)) / 2, y0 = c0.y - DH / 2;
+    fresh.forEach((id, i) => DESK.items.push({ id, ...freeSpot(x0 + (i % cols) * (DW + GAP), y0 + Math.floor(i / cols) * (DH + GAP)), w: DW, h: DH }));
+  }
+  saveDesk(); renderDesk(); fresh.forEach(flash);
+  return fresh.length;
+}
+function toggleDesk(id) {
+  if (onDesk(id)) DESK.items = DESK.items.filter(it => it.id !== id);
+  else { const n = DESK.items.length; DESK.items.push({ id, ...freeSpot(60 + (n % 5) * (DW + GAP), 60 + Math.floor(n / 5) * (DH + GAP)), w: DW, h: DH }); }
+  saveDesk(); renderList(); if (CUR) show(CUR.id, false); if (deskOpen()) renderDesk();
+}
+function flash(id) { const el = $("dcanvas").querySelector(`.dcard[data-d="${CSS.escape(id)}"]`); if (el) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); } }
+
+function deskCardHtml(it) {
+  if (it.note !== undefined) return `<div class="dh"><span class="tt">메모</span><button data-act="min" title="접기">—</button><button data-act="del" title="버리기">✕</button></div>
+    <textarea placeholder="여기에 메모…">${esc(it.note)}</textarea><span class="dgrip"></span>`;
+  const c = BYID[it.id];
+  const f = fmtId(c.id);
+  return `<div class="dh" title="${esc(c.title)}"><span class="dot" style="background:${color(c.type)}"></span><span class="tt">${esc(c.title)}</span>
+    <button data-act="memo" class="${it.memo !== undefined ? "has" : ""}" title="이 카드에 메모 붙이기/떼기">📝</button><button data-act="link" title="[[위키링크]] 복사">[[ ]]</button><button data-act="open" title="뷰어에서 열기">↗</button>
+    <button data-act="min" title="접기">—</button><button data-act="del" title="책상에서 내리기">✕</button></div>
+    <div class="db"><div class="dmeta">${c.type} · ${f.day}${f.seq ? "·" + f.seq : ""}${f.branch}${c.legacy ? " · #" + esc(c.legacy) : ""} · ← ${c.back.length} → ${c.out.length}</div>
+    ${c.tags.length ? `<div class="tags">${c.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join("")}</div>` : ""}
+    <div class="body">${c.body.trim() ? renderMarkdown(c.body) : `<p class="empty">본문이 비어 있어요.</p>`}</div></div>
+    ${it.memo !== undefined ? `<textarea class="dmemo" placeholder="이 카드에 붙일 메모…">${esc(it.memo)}</textarea>` : ""}<span class="dgrip"></span>`;
+}
+let deskRO = null;
+function renderDesk() {
+  DESK.items = DESK.items.filter(it => it.note !== undefined || BYID[it.id]);
+  const cv = $("dcanvas");
+  cv.querySelectorAll(".dcard").forEach(el => el.remove());
+  deskRO?.disconnect();
+  deskRO = new ResizeObserver(ents => {
+    let changed = false;
+    for (const e of ents) {
+      const it = DESK.items.find(x => x.id === e.target.dataset.d);
+      if (!it || it.min) continue;
+      const w = Math.round(e.target.offsetWidth), h = Math.round(e.target.offsetHeight);
+      if (w !== it.w || h !== it.h) { it.w = w; it.h = h; changed = true; }
+    }
+    if (changed) { drawDeskLines(); saveDesk(); }
+  });
+  DESK.items.forEach((it, i) => {
+    const el = document.createElement("div");
+    el.className = "dcard" + (it.min ? " min" : "") + (it.note !== undefined ? " note" : "");
+    el.dataset.d = it.id;
+    el.style.cssText = `left:${it.x}px;top:${it.y}px;width:${it.w}px;${it.min ? "" : `height:${it.h}px;`}z-index:${i + 1}`;
+    el.innerHTML = deskCardHtml(it);
+    cv.appendChild(el);
+    deskRO.observe(el);
+  });
+  applyZoom(); drawDeskLines();
+  const cards = DESK.items.filter(it => it.note === undefined).length, notes = DESK.items.length - cards;
+  $("dcount").textContent = `${cards}장${notes ? ` · 메모 ${notes}` : ""}`;
+  $("dsnap").classList.toggle("on", DESK.snap);
+  $("dadddraw").disabled = !S.draw;
+  $("daddnet").disabled = $("daddcur").disabled = !CUR;
+  $("dmin").textContent = DESK.items.length && DESK.items.every(it => it.min) ? "펼치기" : "접기";
+  refreshExport();
+}
+function drawDeskLines(hl) {
+  const pos = {};
+  $("dcanvas").querySelectorAll(".dcard").forEach(el => {
+    pos[el.dataset.d] = { x: el.offsetLeft + el.offsetWidth / 2, y: el.offsetTop + Math.min(el.offsetHeight / 2, 60) };
+  });
+  let svg = "";
+  for (const it of DESK.items) {
+    const c = BYID[it.id];
+    if (!c || it.note !== undefined) continue;
+    for (const o of new Set(c.out)) if (pos[o] && o !== c.id) {
+      const a = pos[c.id], b = pos[o];
+      svg += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="${hl && (hl === c.id || hl === o) ? "hl" : ""}"/>`;
+    }
+  }
+  $("dlines").innerHTML = svg;
+}
+function applyZoom() {
+  $("dcanvas").style.transform = `scale(${DESK.zoom})`;
+  $("dsizer").style.width = 5000 * DESK.zoom + "px"; $("dsizer").style.height = 4000 * DESK.zoom + "px";
+  $("dzoom").textContent = Math.round(DESK.zoom * 100) + "%";
+}
+function setZoom(z) {
+  const c = viewCenter();
+  DESK.zoom = Math.min(1.5, Math.max(0.3, Math.round(z * 10) / 10));
+  applyZoom(); saveDesk();
+  const w = $("dwrap"); w.scrollLeft = c.x * DESK.zoom - w.clientWidth / 2; w.scrollTop = c.y * DESK.zoom - w.clientHeight / 2;
+}
+function snapPos(it, x, y) {
+  if (!DESK.snap) return { x, y };
+  const T = 10, h = it.min ? 40 : it.h;
+  let sx = null, sy = null, bx = T, by = T;
+  for (const o of DESK.items) {
+    if (o === it) continue;
+    const oh = o.min ? 40 : o.h;
+    for (const [cand, tx] of [[o.x, x], [o.x + o.w + GAP, x], [o.x - it.w - GAP, x], [o.x + o.w - it.w, x]]) { const d = Math.abs(cand - tx); if (d < bx) { bx = d; sx = cand; } }
+    for (const [cand, ty] of [[o.y, y], [o.y + oh + GAP, y], [o.y - h - GAP, y], [o.y + oh - h, y]]) { const d = Math.abs(cand - ty); if (d < by) { by = d; sy = cand; } }
+  }
+  return { x: sx ?? Math.round(x / GRID) * GRID, y: sy ?? Math.round(y / GRID) * GRID };
+}
+function arrangeGrid() {
+  const cols = Math.max(1, Math.floor($("dwrap").clientWidth / DESK.zoom / (DW + GAP)));
+  let x = 40, y = 40, rowH = 0, col = 0;
+  for (const it of DESK.items) {
+    if (col === cols) { col = 0; x = 40; y += rowH + GAP; rowH = 0; }
+    it.x = x; it.y = y; x += it.w + GAP; rowH = Math.max(rowH, it.min ? 40 : it.h); col++;
+  }
+  saveDesk(); renderDesk(); $("dwrap").scrollTo(0, 0);
+}
+function openDesk() {
+  closeDrawPop(); $("desk").hidden = false; renderDesk();
+  if (DESK.items.length) {
+    const minX = Math.min(...DESK.items.map(i => i.x)), minY = Math.min(...DESK.items.map(i => i.y));
+    $("dwrap").scrollTo((minX - 40) * DESK.zoom, (minY - 40) * DESK.zoom);
+  }
+}
+function closeDesk() { $("desk").hidden = true; renderList(); if (CUR) show(CUR.id, false); }
+
+$("deskbtn").onclick = () => (deskOpen() ? closeDesk() : openDesk());
+$("dclose").onclick = closeDesk;
+$("dadddraw").onclick = () => S.draw && addToDesk(S.draw.ids);
+$("daddnet").onclick = () => CUR && addToDesk([CUR.id, ...new Set([...CUR.out, ...CUR.back])], { ring: CUR.id });
+$("daddcur").onclick = () => CUR && addToDesk([CUR.id]);
+$("daddnote").onclick = () => { const id = "note-" + Date.now(); const p = freeSpot(viewCenter().x - 130, viewCenter().y - 100, 260, 200); DESK.items.push({ id, note: "", ...p, w: 260, h: 200 }); saveDesk(); renderDesk(); $("dcanvas").querySelector(`[data-d="${id}"] textarea`)?.focus(); };
+$("dsnap").onclick = () => { DESK.snap = !DESK.snap; saveDesk(); renderDesk(); };
+$("dgrid").onclick = arrangeGrid;
+$("dmin").onclick = () => { const all = DESK.items.every(it => it.min); DESK.items.forEach(it => (it.min = !all)); saveDesk(); renderDesk(); };
+$("dzin").onclick = () => setZoom(DESK.zoom + 0.1);
+$("dzout").onclick = () => setZoom(DESK.zoom - 0.1);
+$("dclear").onclick = () => { if (DESK.items.length && confirm(`책상의 카드 ${DESK.items.length}개를 모두 내릴까요? (볼트의 노트는 그대로예요)`)) { DESK.items = []; saveDesk(); renderDesk(); } };
+let PINCH = null;
+$("dwrap").addEventListener("gesturestart", e => { e.preventDefault(); PINCH = DESK.zoom; });
+$("dwrap").addEventListener("gesturechange", e => { e.preventDefault(); if (PINCH) setZoom(PINCH * e.scale); });
+$("dwrap").addEventListener("gestureend", e => { e.preventDefault(); PINCH = null; });
+$("dwrap").addEventListener("wheel", e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(DESK.zoom - Math.sign(e.deltaY) * 0.1); } }, { passive: false });
+
+$("dcanvas").addEventListener("input", e => {
+  const el = e.target.closest(".dcard"); const it = el && DESK.items.find(x => x.id === el.dataset.d);
+  if (it && e.target.classList.contains("dmemo")) { it.memo = e.target.value; saveDesk(); return refreshExport(); }
+  if (it && e.target.tagName === "TEXTAREA") { it.note = e.target.value; saveDesk(); refreshExport(); }
+});
+$("dcanvas").addEventListener("click", e => {
+  const el = e.target.closest(".dcard"); if (!el) return;
+  const it = DESK.items.find(x => x.id === el.dataset.d); if (!it) return;
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act === "del") { DESK.items = DESK.items.filter(x => x !== it); saveDesk(); return renderDesk(); }
+  if (act === "min") { it.min = !it.min; saveDesk(); return renderDesk(); }
+  if (act === "memo") {
+    if (it.memo === undefined) { it.memo = ""; if (it.min) it.min = false; saveDesk(); renderDesk(); $("dcanvas").querySelector(`.dcard[data-d="${CSS.escape(it.id)}"] .dmemo`)?.focus(); }
+    else if (!it.memo.trim() || confirm("이 카드의 메모를 뗄까요?")) { delete it.memo; saveDesk(); renderDesk(); }
+    return;
+  }
+  if (act === "open") { closeDesk(); return show(it.id); }
+  if (act === "link") {
+    const c = BYID[it.id], name = c.path.split("/").pop().replace(/\.md$/, "");
+    const txt = name === c.title ? `[[${name}]]` : `[[${name}|${c.title}]]`;
+    navigator.clipboard?.writeText(txt);
+    const b = e.target.closest("button"); b.textContent = "복사됨"; setTimeout(() => (b.textContent = "[[ ]]"), 1000); return;
+  }
+  const note = e.target.closest("a.wl.note[data-path]");
+  if (note) return openObsidian(note.dataset.path);
+  const link = e.target.closest("a.wl.card[data-id]");
+  if (link) {
+    e.preventDefault();
+    const id = link.dataset.id;
+    if (onDesk(id)) return flash(id);
+    addToDesk([id], { at: { x: it.x + it.w + GAP + DW / 2, y: it.y + DH / 2 } });
+  }
+});
+$("dcanvas").addEventListener("dblclick", e => {
+  const h = e.target.closest(".dh"); if (!h || e.target.closest("button")) return;
+  const it = DESK.items.find(x => x.id === h.parentElement.dataset.d); it.min = !it.min; saveDesk(); renderDesk();
+});
+let DRAG = null, RESIZE = null;
+$("dcanvas").addEventListener("pointerdown", e => {
+  const el = e.target.closest(".dcard"); if (!el) return;
+  const it = DESK.items.find(x => x.id === el.dataset.d);
+  // 맨 앞으로
+  if (DESK.items[DESK.items.length - 1] !== it) { DESK.items = DESK.items.filter(x => x !== it).concat(it); [...$("dcanvas").querySelectorAll(".dcard")].forEach(c => (c.style.zIndex = DESK.items.findIndex(x => x.id === c.dataset.d) + 1)); }
+  drawDeskLines(it.id);
+  if (e.target.closest(".dgrip")) {
+    e.preventDefault();
+    RESIZE = { el, sx: e.clientX, sy: e.clientY, ow: el.offsetWidth, oh: el.offsetHeight };
+    return e.target.setPointerCapture(e.pointerId);
+  }
+  if (!e.target.closest(".dh") || e.target.closest("button")) return;
+  e.preventDefault();
+  DRAG = { it, el, sx: e.clientX, sy: e.clientY, ox: it.x, oy: it.y };
+  el.classList.add("drag"); el.setPointerCapture(e.pointerId);
+});
+$("dcanvas").addEventListener("pointermove", e => {
+  if (RESIZE) {
+    const r = RESIZE;
+    r.el.style.width = Math.max(200, r.ow + (e.clientX - r.sx) / DESK.zoom) + "px";
+    r.el.style.height = Math.max(80, r.oh + (e.clientY - r.sy) / DESK.zoom) + "px";
+    return; // 크기 저장은 ResizeObserver가 함
+  }
+  if (!DRAG) return;
+  const { it, el } = DRAG;
+  const p = snapPos(it, Math.max(0, DRAG.ox + (e.clientX - DRAG.sx) / DESK.zoom), Math.max(0, DRAG.oy + (e.clientY - DRAG.sy) / DESK.zoom));
+  it.x = p.x; it.y = p.y; el.style.left = p.x + "px"; el.style.top = p.y + "px";
+  drawDeskLines(it.id);
+});
+$("dcanvas").addEventListener("pointerup", () => { if (RESIZE) { RESIZE = null; return refreshExport(); } if (!DRAG) return; DRAG.el.classList.remove("drag"); DRAG = null; saveDesk(); refreshExport(); });
+
+/* ---------- 책상 → 마크다운 ---------- */
+const XP = Object.assign({ order: "rows", heads: false, memoCallout: true }, JSON.parse(localStorage.getItem("cardviewer.export") || "{}"));
+function readingOrder() {
+  const its = DESK.items.slice();
+  const hOf = it => (it.min ? 40 : it.h);
+  if (XP.order === "cols") {
+    // 칸(세로줄) 단위: x가 겹치는 카드끼리 한 칸, 칸 안에서는 위→아래
+    its.sort((a, b) => a.x - b.x);
+    const cols = [];
+    for (const it of its) {
+      const col = cols.find(c => it.x < c.r - Math.min(it.w, c.r - c.l) / 2);
+      if (col) { col.items.push(it); col.r = Math.max(col.r, it.x + it.w); } else cols.push({ l: it.x, r: it.x + it.w, items: [it] });
+    }
+    return cols.flatMap(c => c.items.sort((a, b) => a.y - b.y || a.x - b.x));
+  }
+  // 줄 단위: y가 겹치는 카드끼리 한 줄, 줄 안에서는 왼→오
+  its.sort((a, b) => a.y - b.y);
+  const rows = [];
+  for (const it of its) {
+    const row = rows.find(r => it.y < r.b - Math.min(hOf(it), r.b - r.t) / 2);
+    if (row) { row.items.push(it); row.b = Math.max(row.b, it.y + hOf(it)); } else rows.push({ t: it.y, b: it.y + hOf(it), items: [it] });
+  }
+  return rows.flatMap(r => r.items.sort((a, b) => a.x - b.x || a.y - b.y));
+}
+function linkName(c) {
+  const base = c.path.split("/").pop().replace(/\.md$/, "");
+  const same = CARDS.filter(x => x.path.split("/").pop().replace(/\.md$/, "") === base).length;
+  return same > 1 ? c.path.replace(/\.md$/, "") : base;
+}
+function buildMarkdown() {
+  const out = [];
+  for (const it of readingOrder()) {
+    if (it.note !== undefined) { if (it.note.trim()) out.push(it.note.trim()); continue; }
+    const c = BYID[it.id];
+    const parts = [];
+    if (XP.heads) parts.push(`## ${c.title}`);
+    parts.push(`![[${linkName(c)}]]`);
+    if (it.memo && it.memo.trim()) parts.push(XP.memoCallout ? "> [!note] 메모\n" + it.memo.trim().split("\n").map(l => "> " + l).join("\n") : it.memo.trim());
+    out.push(parts.join("\n\n"));
+  }
+  return out.join("\n\n") + "\n";
+}
+function numberBadges(on) {
+  $("dcanvas").querySelectorAll(".dnum").forEach(b => b.remove());
+  if (!on) return;
+  readingOrder().forEach((it, i) => {
+    const el = $("dcanvas").querySelector(`.dcard[data-d="${CSS.escape(it.id)}"]`);
+    if (el) { const b = document.createElement("div"); b.className = "dnum"; b.textContent = i + 1; el.appendChild(b); }
+  });
+}
+let XP_DIRTY = false;
+function refreshExport() {
+  if ($("dexport").hidden) return numberBadges(false);
+  numberBadges(true);
+  if (!XP_DIRTY) $("dxtext").value = buildMarkdown();
+  $("dxmsg").textContent = XP_DIRTY ? "직접 고친 상태라 자동 갱신을 멈췄어요 · " : "";
+  if (XP_DIRTY) $("dxmsg").innerHTML += `<a href="#" id="dxreset" style="color:var(--accent)">다시 만들기</a>`;
+}
+function openExport() {
+  const d = new Date(), pad = n => String(n).padStart(2, "0");
+  if (!$("dxtitle").value) $("dxtitle").value = `책상 ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}`;
+  setSeg("dxorder", XP.order); $("dxheads").checked = XP.heads; $("dxmemo").checked = XP.memoCallout;
+  $("dexport").style.top = document.querySelector("#desk .dbar").getBoundingClientRect().bottom + 10 + "px";
+  XP_DIRTY = false; $("dexport").hidden = false; refreshExport();
+}
+function closeExport() { $("dexport").hidden = true; numberBadges(false); }
+const saveXP = () => { localStorage.setItem("cardviewer.export", JSON.stringify(XP)); XP_DIRTY = false; refreshExport(); };
+$("dexportbtn").onclick = () => ($("dexport").hidden ? openExport() : closeExport());
+$("dxclose").onclick = closeExport;
+$("dxorder").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { XP.order = b.dataset.v; setSeg("dxorder", XP.order); saveXP(); } });
+$("dxheads").onchange = e => { XP.heads = e.target.checked; saveXP(); };
+$("dxmemo").onchange = e => { XP.memoCallout = e.target.checked; saveXP(); };
+$("dxtext").addEventListener("input", () => { XP_DIRTY = true; refreshExport(); });
+$("dexport").addEventListener("click", e => { if (e.target.id === "dxreset") { e.preventDefault(); XP_DIRTY = false; refreshExport(); } });
+const xpTitle = () => ($("dxtitle").value.trim() || "책상").replace(/[\\/:*?"<>|#^\[\]]/g, " ").trim();
+$("dxcopy").onclick = async () => { await navigator.clipboard?.writeText($("dxtext").value); $("dxcopy").textContent = "복사됨"; setTimeout(() => ($("dxcopy").textContent = "복사"), 1200); };
+$("dxdl").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([$("dxtext").value], { type: "text/markdown" }));
+  a.download = xpTitle() + ".md"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$("dxobs").onclick = () => {
+  location.href = `obsidian://new?vault=${encodeURIComponent(DATA.vault)}&name=${encodeURIComponent(xpTitle())}&content=${encodeURIComponent($("dxtext").value)}`;
+};
+saveDesk();
+
+function jump(q) {
+  q = q.trim().replace(/^#/, "");
+  if (!q) return;
+  const hit = BYID[q] || (BYLEGACY[q] || [])[0] || CARDS.find(c => c.id.startsWith(q.replace(/[^\d-]/g, "")));
+  if (hit) { show(hit.id); $("jump").value = ""; $("jump").blur(); }
+  else { $("jump").style.borderColor = "#c44"; setTimeout(() => ($("jump").style.borderColor = ""), 900); }
+}
+function openObsidian(path) {
+  path = path || CUR?.path;
+  if (!path) return;
+  location.href = `obsidian://open?vault=${encodeURIComponent(DATA.vault)}&file=${encodeURIComponent(path.replace(/\.md$/, ""))}`;
+}
+function addTag(t, exclude) {
+  t = t.trim().replace(/^#/, "");
+  if (!t) return;
+  S.tagsInc = S.tagsInc.filter(x => x !== t); S.tagsExc = S.tagsExc.filter(x => x !== t);
+  (exclude ? S.tagsExc : S.tagsInc).push(t);
+}
+
+/* ---------- 이벤트 ---------- */
+document.addEventListener("click", e => {
+  const el = e.target;
+  if (el.closest("#desk")) return;
+  if (el.id === "pincur") { e.preventDefault(); if (CUR) toggleDesk(CUR.id); return; }
+  const pinEl = el.closest("[data-pin]");
+  if (pinEl) { e.stopPropagation(); toggleDesk(pinEl.dataset.pin); return; }
+  const pathEl = el.closest("a.wl.note[data-path]");
+  if (pathEl) return openObsidian(pathEl.dataset.path);
+  const chip = el.closest("[data-chip]");
+  if (chip) { CHIP_ACTIONS[+chip.dataset.chip](); return update(); }
+  if (el.id === "clearall") { for (const k of FILTER_KEYS) S[k] = clone(DEFAULT[k]); return update(); }
+  if (el.id === "showdups") { e.preventDefault(); for (const k of FILTER_KEYS) S[k] = clone(DEFAULT[k]); S.fix = ["dupid"]; return update(); }
+  if (el.id === "aroundnow") { e.preventDefault(); S.around = CUR.id; return update(); }
+  const tchip = el.closest(".tchip");
+  if (tchip) {
+    const t = tchip.dataset.t;
+    if (e.shiftKey) S.types = [t];
+    else S.types = S.types.includes(t) ? S.types.filter(x => x !== t) : [...S.types, t];
+    if (!S.types.length) S.types = [...TYPES];
+    return update();
+  }
+  const pick = el.closest("[data-tagpick]");
+  if (pick) { addTag(pick.dataset.tagpick, e.shiftKey); return update(); }
+  const tsel = el.closest("[data-tagsel]");
+  if (tsel) { const t = tsel.dataset.tagsel; S.tagsInc = S.tagsInc.filter(x => x !== t); S.tagsExc = S.tagsExc.filter(x => x !== t); return update(); }
+  const tag = el.closest(".tag");
+  if (tag) {
+    const t = tag.dataset.tag;
+    if (S.tagsInc.includes(t)) S.tagsInc = S.tagsInc.filter(x => x !== t); else addTag(t, e.shiftKey);
+    return update();
+  }
+  const segBtn = el.closest(".seg button");
+  if (segBtn) {
+    const v = segBtn.dataset.v, seg = segBtn.parentElement.id;
+    if (seg === "theme") return setTheme(v);
+    if (seg === "dense") S.dense = v;
+    if (seg === "tagmode") S.tagMode = v;
+    if (seg === "conn") { S.conn = v; if (v === "around" && CUR) S.around = CUR.id; }
+    if (seg === "spdf") S.src.pdf = v;
+    if (seg === "scite") S.src.cite = v;
+    return update();
+  }
+  const fixBtn = el.closest("#fix button");
+  if (fixBtn) { const v = fixBtn.dataset.v; S.fix = S.fix.includes(v) ? S.fix.filter(x => x !== v) : [...S.fix, v]; return update(); }
+  const range = el.closest("[data-range]");
+  if (range) {
+    const now = new Date(), y = now.getFullYear(), ym = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const r = range.dataset.range;
+    if (r === "thisyear") { S.from = `${y}-01`; S.to = `${y}-12`; }
+    if (r === "lastyear") { S.from = `${y - 1}-01`; S.to = `${y - 1}-12`; }
+    if (r === "3m") { S.from = ym(new Date(y, now.getMonth() - 2, 1)); S.to = ym(now); }
+    if (r === "clear") S.from = S.to = "";
+    return update();
+  }
+  const idEl = el.closest("[data-id]");
+  if (idEl) { show(idEl.dataset.id); if (el.closest(".rail, .side")) closeDrawers(); }
+});
+
+$("sort").onchange = e => {
+  S.sort = e.target.value; S.dir = SORT_DEFAULT_DIR[S.sort];
+  // 날짜로 묶은 채 다른 기준으로 정렬하면 순서가 날짜 묶음에 갇히므로 묶기를 푼다
+  if (S.sort !== "id" && (S.group === "day" || S.group === "month")) S.group = "none";
+  if (S.sort === "id" && S.group === "none") S.group = "day";
+  update();
+};
+$("dir").onclick = () => { S.dir = S.dir === "asc" ? "desc" : "asc"; update(); };
+$("group").onchange = e => { S.group = e.target.value; update(); };
+$("ftoggle").onclick = () => { UI.panel = !UI.panel; update(); };
+$("weighted").onchange = e => { UI.weighted = e.target.checked; persist(); };
+$("startrandom").checked = UI.startRandom;
+$("startrandom").onchange = e => { UI.startRandom = e.target.checked; persist(); };
+$("from").onchange = e => { S.from = e.target.value; update(); };
+$("to").onchange = e => { S.to = e.target.value; update(); };
+let deb;
+const debounced = fn => e => { clearTimeout(deb); deb = setTimeout(() => { fn(e.target.value); update(); }, 200); };
+$("sauthor").addEventListener("input", debounced(v => (S.src.author = v.trim())));
+$("sjournal").addEventListener("input", debounced(v => (S.src.journal = v.trim())));
+$("syfrom").addEventListener("input", debounced(v => (S.src.yFrom = v.replace(/\D/g, ""))));
+$("syto").addEventListener("input", debounced(v => (S.src.yTo = v.replace(/\D/g, ""))));
+$("taginput").addEventListener("keydown", e => {
+  if (e.key !== "Enter" || e.isComposing) return;
+  const v = e.target.value.trim();
+  if (v) { addTag(v.replace(/^-/, ""), v.startsWith("-")); e.target.value = ""; update(); }
+});
+$("presets").onchange = e => {
+  const p = PRESETS[e.target.value];
+  if (p) { S = mergeState(p); update(); if (CUR) show(CUR.id, false); }
+  $("presets").value = e.target.value;
+};
+$("psave").onclick = () => {
+  const name = prompt("프리셋 이름 (같은 이름이면 덮어써요)");
+  if (!name) return;
+  const { draw: _d, ...preset } = stateDiff();
+  PRESETS[name.trim()] = preset;
+  localStorage.setItem("cardviewer.presets", JSON.stringify(PRESETS));
+  syncControls(); $("presets").value = name.trim();
+};
+$("pdel").onclick = () => {
+  const name = $("presets").value;
+  if (!name) return alert("위쪽 프리셋 목록에서 지울 프리셋을 먼저 고르세요.");
+  if (!confirm(`프리셋 "${name}"을 지울까요?`)) return;
+  delete PRESETS[name];
+  localStorage.setItem("cardviewer.presets", JSON.stringify(PRESETS));
+  syncControls();
+};
+
+$("random").onclick = random;
+$("obsidian").onclick = () => openObsidian();
+let st;
+$("search").addEventListener("input", e => { clearTimeout(st); st = setTimeout(() => { S.q = e.target.value; update(); }, 150); });
+$("search").addEventListener("keydown", e => {
+  if (e.key !== "Enter" || e.isComposing) return;
+  clearTimeout(st); S.q = e.target.value; update();
+  if (VIEW[0]) { show(VIEW[0].id); e.target.blur(); }
+});
+$("jump").addEventListener("keydown", e => { if (e.key === "Enter") jump(e.target.value); });
+for (const k of ["hop2", "loose"]) {
+  $(k).checked = UI[k];
+  $(k).onchange = e => { UI[k] = e.target.checked; persist(); renderSide(); };
+}
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    if (!$("drawpop").hidden) return closeDrawPop();
+    if (document.body.matches(".show-list, .show-side")) return closeDrawers();
+    if (deskOpen() && !$("dexport").hidden && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) return closeExport();
+    if (deskOpen() && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) return closeDesk();
+    return document.activeElement.blur();
+  }
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  if (k === "b") return deskOpen() ? closeDesk() : openDesk();
+  if (k === "p") return deskOpen() ? CUR && addToDesk([CUR.id]) : CUR && toggleDesk(CUR.id);
+  if (deskOpen()) return;
+  if (k === "ArrowLeft" || k === "k") go(-1);
+  else if (k === "ArrowRight" || k === "j") go(1);
+  else if (k === "r") random();
+  else if (k === "d") { e.preventDefault(); $("drawpop").hidden ? openDrawPop() : draw(); }
+  else if (k === "o") openObsidian();
+  else if (k === "f") { UI.panel = !UI.panel; update(); }
+  else if (k === "t") cycleTheme();
+  else if (k === "u") { const p = parentOf(CUR); if (p) show(p.id); }
+  else if (k === "/") { e.preventDefault(); $("search").focus(); }
+  else if (k === "g") { e.preventDefault(); $("jump").focus(); }
+});
+const tip = $("tip");
+$("graph").addEventListener("pointermove", e => {
+  const g = e.pointerType === "mouse" && e.target.closest(".node");
+  if (!g) return (tip.style.display = "none");
+  tip.textContent = g.dataset.title; tip.style.display = "block";
+  tip.style.left = e.clientX + 12 + "px"; tip.style.top = e.clientY + 12 + "px";
+});
+$("graph").addEventListener("pointerleave", () => (tip.style.display = "none"));
+/* ---------- 다크 모드 ---------- */
+const DARKQ = matchMedia("(prefers-color-scheme: dark)");
+const THEMES = ["auto", "light", "dark"], THEME_LABEL = { auto: "시스템 따라", light: "밝게", dark: "어둡게" };
+function applyTheme() {
+  const dark = UI.theme === "dark" || (UI.theme !== "light" && DARKQ.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#23221f" : "#fffdf8";
+  $("themebtn").title = `화면 밝기: ${THEME_LABEL[UI.theme]} (t로 바꾸기)`;
+  setSeg("theme", UI.theme);
+  // 타입 색이 테마마다 달라서 그려 둔 목록·카드·그래프·책상을 다시 그린다
+  if (CUR) { update(); show(CUR.id, false); if (deskOpen()) renderDesk(); }
+}
+function setTheme(t) { UI.theme = THEMES.includes(t) ? t : "auto"; persist(); applyTheme(); }
+const cycleTheme = () => setTheme(THEMES[(THEMES.indexOf(UI.theme) + 1) % THEMES.length]);
+$("themebtn").onclick = cycleTheme;
+DARKQ.addEventListener("change", applyTheme);
+applyTheme();
+
+/* ---------- 아이패드·아이폰: 서랍, 아래 탭 막대, 스와이프 ---------- */
+function openDrawer(which) {
+  closeDrawPop();
+  document.body.classList.toggle("show-list", which === "list");
+  document.body.classList.toggle("show-side", which === "side");
+  if (which === "list") requestAnimationFrame(scrollListToCur);
+}
+function closeDrawers() { document.body.classList.remove("show-list", "show-side"); }
+const toggleDrawer = w => (document.body.classList.contains("show-" + w) ? closeDrawers() : openDrawer(w));
+$("scrim").onclick = closeDrawers;
+$("railclose").onclick = closeDrawers;
+$("sideclose").onclick = closeDrawers;
+$("netbtn").onclick = () => toggleDrawer("side");
+$("mlist").onclick = () => toggleDrawer("list");
+$("mnet").onclick = () => toggleDrawer("side");
+$("mprev").onclick = () => go(-1);
+$("mnext").onclick = () => go(1);
+$("mrand").onclick = () => random();
+// 화면이 넓어지면(회전 등) 서랍 상태를 풀어 둠
+matchMedia("(max-width: 1179px)").addEventListener("change", closeDrawers);
+matchMedia("(max-width: 899px)").addEventListener("change", closeDrawers);
+if (matchMedia("(pointer: coarse)").matches) { $("search").placeholder = "검색"; $("jump").placeholder = "ID 이동"; }
+
+// 카드 본문에서 좌우로 밀기 = 이전·다음 카드
+let SWIPE = null;
+$("main").addEventListener("touchstart", e => {
+  const t = e.touches[0];
+  SWIPE = e.touches.length === 1 && t.clientX > 24 && t.clientX < innerWidth - 24 && !e.target.closest("pre, table, input, textarea")
+    ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
+}, { passive: true });
+$("main").addEventListener("touchend", e => {
+  if (!SWIPE) return;
+  const t = e.changedTouches[0], dx = t.clientX - SWIPE.x, dy = t.clientY - SWIPE.y, quick = Date.now() - SWIPE.t < 700;
+  SWIPE = null;
+  if (!quick || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8 || String(getSelection())) return;
+  const before = CUR;
+  go(dx < 0 ? 1 : -1);
+  if (CUR !== before) { const sh = document.querySelector(".sheet"); sh.classList.remove("swl", "swr"); void sh.offsetWidth; sh.classList.add(dx < 0 ? "swl" : "swr"); }
+}, { passive: true });
+
+window.addEventListener("popstate", () => { const id = decodeURIComponent(location.hash.slice(1)); if (BYID[id]) show(id, false); });
+window.addEventListener("focus", async () => {
+  if (STATIC) return;
+  const keep = CUR?.id; await load(); update(); if (BYID[keep]) show(keep, false);
+});
+
+/* ---------- 정적 빌드: 비밀번호로 데이터 풀기 ---------- */
+const hex2u8 = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
+const u82hex = u => [...u].map(b => b.toString(16).padStart(2, "0")).join("");
+let UNLOCKED = null;
+async function decryptData(bits, buf) {
+  const mac = buf.slice(0, 32), rest = buf.slice(32);
+  const hk = await crypto.subtle.importKey("raw", bits.slice(32), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  if (!(await crypto.subtle.verify("HMAC", hk, mac, rest))) throw new Error("bad password");
+  const ek = await crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-CBC", false, ["decrypt"]);
+  const pt = await crypto.subtle.decrypt({ name: "AES-CBC", iv: rest.slice(0, 16) }, ek, rest.slice(16));
+  const text = await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  return JSON.parse(text);
+}
+async function unlockData() {
+  if (UNLOCKED) return UNLOCKED;
+  const meta = await (await fetch("meta.json", { cache: "no-store" })).json();
+  const buf = new Uint8Array(await (await fetch("data.bin?" + meta.built, { cache: "no-store" })).arrayBuffer());
+  const saved = JSON.parse(localStorage.getItem("cardviewer.key") || "null");
+  if (saved && saved.salt === meta.salt) {
+    try { return (UNLOCKED = await decryptData(hex2u8(saved.key), buf)); } catch { localStorage.removeItem("cardviewer.key"); }
+  }
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;inset:0;z-index:999;background:var(--bg);display:flex;align-items:center;justify-content:center";
+  box.innerHTML = `<form style="background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:28px 30px;width:min(320px, 90vw);display:flex;flex-direction:column;gap:12px">
+    <div style="font-weight:600;font-size:16px">카드 뷰어</div>
+    <input type="password" autocomplete="current-password" placeholder="비밀번호" style="font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--field)">
+    <label style="color:var(--muted);font-size:13px"><input type="checkbox" checked> 이 기기에서 기억하기</label>
+    <button style="font:inherit;padding:9px;border:0;border-radius:6px;background:var(--accent);color:var(--on-color);cursor:pointer">열기</button>
+    <div class="msg" style="color:var(--neg);font-size:13px;min-height:1em"></div>
+    <div style="color:var(--faint);font-size:12px">${meta.count}장 · ${meta.built.replace("T", " ").slice(0, 16)} 기준</div></form>`;
+  document.body.appendChild(box);
+  const [inp, chk] = box.querySelectorAll("input"), msg = box.querySelector(".msg");
+  inp.focus();
+  return new Promise(resolve => {
+    box.querySelector("form").addEventListener("submit", async e => {
+      e.preventDefault(); msg.style.color = "var(--muted)"; msg.textContent = "푸는 중…";
+      try {
+        const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(inp.value), "PBKDF2", false, ["deriveBits"]);
+        const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: hex2u8(meta.salt), iterations: meta.iter }, base, 512));
+        UNLOCKED = await decryptData(bits, buf);
+        if (chk.checked) localStorage.setItem("cardviewer.key", JSON.stringify({ salt: meta.salt, key: u82hex(bits) }));
+        box.remove(); resolve(UNLOCKED);
+      } catch { msg.style.color = "var(--neg)"; msg.textContent = "비밀번호가 맞지 않아요"; inp.select(); }
+    });
+  });
+}
+
+(async () => {
+  await load();
+  update();
+  const start = decodeURIComponent(location.hash.slice(1));
+  // 주소에 카드가 지정돼 있으면 그 카드, 아니면 (설정에 따라) 랜덤 카드
+  if (BYID[start]) show(start, false);
+  else if (UI.startRandom && CARDS.length) { random(false); history.replaceState(null, "", location.search + "#" + CUR.id); }
+  else show((VIEW[VIEW.length - 1] || CARDS[CARDS.length - 1]).id, false);
+})();
+</script>
+</body>
+</html>
